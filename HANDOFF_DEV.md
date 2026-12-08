@@ -1,6 +1,10 @@
-# DEV HANDOFF — AI Chatbot Template (LINE OA multi-tenant)
+# DEV HANDOFF — Demo Nailly Studio (สร้างจาก `ai-chatbot-template`)
 
-อัปเดต: 4 ธ.ค. 2026 (รอบล่าสุด §28) · สถานะ push ดู `git status -sb` (contract ข้อ 10: ห้ามจด SHA/จำนวนที่เปลี่ยนได้)
+อัปเดต: 8 ธ.ค. 2026 (รอบล่าสุด §31) · สถานะ push ดู `git status -sb` (contract ข้อ 10: ห้ามจด SHA/จำนวนที่เปลี่ยนได้)
+**อ่าน §0 ก่อน** — §1–§28 คือประวัติที่ติดมาจาก template (ระบบคลินิก) URL, ร้าน และค่า prod ในหัวข้อเหล่านั้นเป็นของคลินิก ไม่ใช่ของ Demo
+งานของ repo Demo เริ่มที่ §29
+
+ประวัติจาก template (คลินิก):
 รอบล่าสุด (branch `session-4c-sheets-contract`): ส่ง `booking_uid`/`secret` + ตรวจ `SUCCESS` เข้มงวด + กันเบอร์ปลอมจากเลขข้อ — ดู §28
 รอบล่าสุด (branch `session-4a-propose-booking`): โมเดลเรียก `propose_booking` แทนการพิมพ์แท็ก + โค้ดตรวจ/สรุปร่างเอง — ดู §25
 รอบนี้ (§26 ต่อจาก §25 บน branch เดียวกัน): ล้างร่างเก่าเมื่อเข้าเส้นทาง propose retry + จำกัด note ไม่เกิน 200 ตัวอักษร — ดู §26
@@ -15,15 +19,31 @@ FB-04/07 booking claim guard ทำแล้ว (`BOOKING_CLAIM_GUARD_MODE`=bloc
 รอบ session 2: ผลทดสอบ prod + ข้อควรระวัง — ดู §15
 
 ## 0. ก่อนแตะ
-Repo github.com/Peterthawong/ai-chatbot-template · Prod clinic-ai-bot-tl6x.onrender.com
-2 ร้าน service เดียว: `nextbrain` (OA บริษัท) + `default` (คลินิกแสนดี)
 รัน `git status --short` + `git log --oneline -5` ทุกครั้ง
+
+**Repo นี้ (Demo):** `Peterthawong/demo-nail-salon-bot` (Private) · ร้านเดียว shop_id `default` (env prefix `DEFAULT_`)
+· LINE OA `Nailly Studio` ใต้ Provider Next Brain · webhook `/bot/default/webhook` · deploy บน Render **Free** service แยก
+· ค่าที่ Demo ตั้งต่างจากคลินิก: ดู PROJECT_CONTRACT หัวข้อ "ค่าที่ Demo นี้ตั้งต่างจากคลินิก" (อย่าคัดลอกมาที่นี่ จะได้ไม่ขัดกัน)
+· สถานะงาน/การตัดสินใจ: `STATUS.md` · วิธีทำงาน: `WORKFLOW.md`
+
+**ต้นฉบับ (คลินิก — ห้ามแตะทรัพยากร):** `Peterthawong/ai-chatbot-template` · prod clinic-ai-bot-tl6x.onrender.com
+· 2 ร้านใน service เดียว: `nextbrain` (OA บริษัท) + `default` (คลินิกแสนดี) · Render แบบเสียเงิน
+
+**ผลของ Render Free ต่อพฤติกรรมบอท** (ยืนยันจากโค้ด 8 ธ.ค. 2026 · ยังไม่ได้ทดสอบบน LINE จริง):
+service หลับเมื่อไม่มีคนใช้ 15 นาที และ container ถูกสร้างใหม่ตอน deploy ⇒ ไม่มี `/data` ⇒ `db.py:_resolve_db_path`
+ใช้ `bookings.db` ใน container ⇒ SQLite หายทั้งไฟล์ทุกครั้งที่หลับ/deploy สิ่งที่หายไปด้วย:
+- ตาราง `services` ⇒ ค่าที่ตั้งด้วย `set_service_duration.py` หาย ทุกบริการกลับไปใช้ `DEFAULT_SERVICE_MINUTES`
+- ตาราง `bookings` ⇒ คิวที่จองก่อนหลับ **ไม่ถูกนับตอนเช็กคิวเต็ม** (`db.py:267`) และ **ยกเลิกผ่านแชตไม่ได้**
+  (`db.cancel_booking` ค้นจาก SQLite เท่านั้น) — แต่แถวในชีตยังอยู่
+- `appointment_commits` ⇒ `commits_total` ใน `/health/default` กลับเป็น 0 (ไม่ใช่บั๊ก)
+- `kv_state` ⇒ ประวัติแชต ร่างจองที่รอยืนยัน และข้อมูลลูกค้าที่จำไว้หาย
+ข้อปฏิบัติตอนอัดคลิป: ปลุกด้วย `/health/default` ก่อน · จองและยกเลิกให้จบในช่วงที่ service ยังตื่นอยู่
+· Render Free ไม่มี Shell/SSH ⇒ รัน `set_service_duration.py` บนเซิร์ฟเวอร์ไม่ได้เลย ⇒ บน Demo ทุกบริการนับเป็น
+`DEFAULT_SERVICE_MINUTES` (60) เสมอ — อย่าทำคลิปที่โชว์คิวเต็ม/คิวยาวทับกัน · ทางแก้ถาวรอยู่ใน Backlog ของ STATUS.md
 
 ## 1. ไฟล์ + เทสต์
 main.py webhook/health/rate limit · ai_agent.py prompt+booking+memory · db.py SQLite · sheets_service.py Apps Script · config.py env ต่อร้าน
-เทสต์ (รันด้วย `python xxx.py` ทีละไฟล์): test_booking · test_cancel · test_commits · test_health
-· test_guard · test_capacity · test_db_slot · test_set_service · test_config · test_confirm · test_dates
-· test_claim_failure · test_draft_safety · test_propose_booking · test_sheets_contract · test_retry_guard
+เทสต์: รัน `test_*.py` ทุกไฟล์ด้วย `python` (คำสั่งอยู่ใน README หัวข้อ "รันชุดทดสอบ") — ไม่เขียนรายชื่อไฟล์ไว้ที่นี่เพราะจะล้าสมัย
 ผลจริง/จำนวน check ดูจาก output ของแต่ละไฟล์ — ห้ามจดจำนวนไฟล์หรือ check ลงเอกสาร (contract ข้อ 10)
 หมายเหตุ session 4: บน Windows sandbox นี้ `test_dates` ล้มที่ sqlite เปิดไฟล์ใน temp subdir (`mkdtemp`) —
 เป็นข้อจำกัดของ sandbox ไม่ใช่โค้ดแอป (ไฟล์ที่ใช้ `mkstemp` ผ่าน)
@@ -647,3 +667,35 @@ M5 เปลี่ยน env แล้วเรียกซ้ำได้ค่
 - branch `task-002-genai-update` push ขึ้น origin แล้วแต่ **ยังไม่ merge เข้า `main`** (Human Lead เป็นผู้ merge)
 - sandbox ของ session ที่ทำงานนี้: `pip install` ต้องรันแบบไม่จำกัดสิทธิ์ (เครือข่ายถูกปิดกั้น ค้างที่ขั้น resolve)
   และ git เขียนไฟล์ใน `.git` ไม่ได้จนกว่าจะให้สิทธิ์เต็ม — ถ้า session หน้าเจออาการเดียวกัน ให้ขอสิทธิ์ก่อน
+
+## 31. หลัง merge TASK-002 — ผล smoke test และโมเดล Gemini (8 ธ.ค. 2026)
+แทนที่ข้อ "ยังไม่พิสูจน์" ใน §30 — §30 คงไว้เป็นบันทึกตอนส่งงาน
+
+ผล `smoke_gemini.py` บนเครื่อง Human Lead ด้วย key จริง (google-genai 3.8.0 · API `v1`):
+- `gemini-2.5-flash-lite` → **404 NOT_FOUND** ข้อความจาก Google: โมเดลนี้ไม่เปิดให้ผู้ใช้ใหม่แล้ว แนะนำ `gemini-3.5-flash-lite`
+  ⇒ **ไม่ได้เกิดจากการ bump และไม่เกี่ยวกับ v1** — เป็นการปิดโมเดลฝั่ง Google ใช้ 0.3.0 ก็ได้ผลเดียวกัน
+  ⇒ ตั้ง `GOOGLE_GENAI_API_VERSION=v1beta` ไม่ช่วยในกรณีนี้ (ตัวแปรนี้ใช้ได้จริงใน 3.8.0 แต่แก้คนละปัญหา)
+- `gemini-3.5-flash-lite` → **PASS** (HTTP 200 · ตอบ `OK`)
+- `gemini-2.5-flash` (ตัวที่สองใน list เดิม) ยังไม่ได้ทดสอบ — คาดว่าถูกปิดแบบเดียวกัน จึงเอาออกจาก `.env.example`
+
+ที่เปลี่ยน (config เท่านั้น ไม่แตะโค้ด):
+- `.env.example`: `GEMINI_MODELS=gemini-3.5-flash-lite`
+- `demo-data/env_demo_nailly.txt`: เพิ่ม `GEMINI_MODELS` และบรรทัด `MEDICAL_GUARD_MESSAGE` (ข้อความจริงตั้งบน Render)
+- Render ของ Demo ต้องตั้ง `GEMINI_MODELS=gemini-3.5-flash-lite` — ไม่ตั้ง = ใช้ค่า default ใน `config.py:133`
+  ซึ่งยังเป็น `gemini-2.5-flash-lite,gemini-2.5-flash` และได้ 404 แบบเงียบ ๆ (แก้ default = แตะ core ⇒ ต้องขออนุญาต · อยู่ใน Backlog)
+  (Gemini เป็นตัวสำรองตาม `AI_PROVIDER_ORDER=groq,gemini` ⇒ จะเห็นผลเฉพาะตอน Groq ล่ม)
+
+ข้อควรรู้ของ `gemini-3.5-flash-lite`: ไม่รับคำขอที่ข้อความสุดท้ายเป็น role `model`
+⇒ `_call_gemini_fallback` ต่อข้อความลูกค้าเป็น role `user` ท้ายสุดเสมอ จึงไม่โดน · ถ้าแก้ส่วนนี้ในอนาคตต้องคงลำดับนี้ไว้
+
+ตรวจเพิ่มโดย Claude ก่อน merge: เทสต์ทุกไฟล์ผ่านบน Python 3.11 (ตรงกับ Dockerfile) และ 3.13 ด้วย google-genai 3.8.0
+· `pip check` ผ่าน · smoke script ไม่พิมพ์ key (3.8.0 ส่ง key ทาง header `x-goog-api-key` ไม่อยู่ใน URL)
+
+วิธีรัน smoke ที่ถูก (แทนตัวอย่างใน §30 และ docstring ที่พิมพ์ key ลงคำสั่งตรง ๆ ซึ่งจะค้างใน history ของ PowerShell):
+`$env:GLOBAL_GEMINI_API_KEY = Read-Host -Prompt "GEMINI_API_KEY"` → `$env:GEMINI_MODELS = "gemini-3.5-flash-lite"`
+→ `python smoke_gemini.py` → `Remove-Item Env:\GLOBAL_GEMINI_API_KEY, Env:\GEMINI_MODELS`
+
+ยังเปิด:
+- ระบบคลินิก (`ai-chatbot-template`) อาจใช้ `gemini-2.5-*` อยู่ — Google ปิดเฉพาะ "ผู้ใช้ใหม่" จึงยังไม่รู้ว่า key คลินิกโดนไหม
+  ⇒ เช็ก log Render คลินิกหา `Gemini fallback ... failed` ก่อนเริ่ม TASK_004
+- docstring ของ `smoke_gemini.py` ยังมีตัวอย่างพิมพ์ key ตรง ๆ — แก้พร้อม task ถัดไปที่แตะไฟล์นั้น
