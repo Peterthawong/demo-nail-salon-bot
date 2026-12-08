@@ -589,3 +589,61 @@ M5 เปลี่ยน env แล้วเรียกซ้ำได้ค่
 - ข้อความแทนไม่ได้ถูกตรวจซ้ำ — ถ้าตั้งข้อความที่มีคำใน `_MEDICAL_TOKENS` เอง guard จะไม่ดักผลลัพธ์ของตัวเอง
 - ยังไม่ทดสอบบน LINE OA Demo — ต้องตั้ง env บนเซิร์ฟเวอร์และทดสอบผ่าน LINE จริงก่อน
 - บรรทัดหัวไฟล์ด้านบนยังเขียนว่า "รอบล่าสุด §28" (งานนี้ตั้งใจไม่แก้หัวไฟล์ เพิ่มเฉพาะหัวข้อต่อท้าย)
+
+## 30. TASK-002 — อัปเดต google-genai ที่ถูก yank + ตรวจช่องโหว่ dependency (8 ธ.ค. 2026)
+
+ปัญหา: `pip install -r requirements.txt` เตือนว่า `google-genai==0.3.0` เป็น yanked version
+(reason: Pillow vulnerability issues CVE-2026-54058 etc) — ติดตั้งได้ แต่ไม่ควรใช้ต่อ
+สาเหตุจริง: 0.3.0 บังคับ `pillow<12.0.0,>=10.0.0` ⇒ ดึง pillow ที่มี advisory เข้ามาใน dependency graph
+
+ที่แก้ (เฉพาะ `requirements.txt` บรรทัดเดียว):
+- `google-genai==0.3.0` → `google-genai==3.8.0` (pin เลขตรงตัว ไม่ใช้ `>=`)
+- **ไม่แก้ `ai_agent.py`** — ตรวจ signature ของ 3.8.0 จริงแล้ว API ที่โค้ดใช้ไม่เปลี่ยน:
+  `genai.Client(api_key=, http_options={...})` ยังรับ dict (`Union[HttpOptions, HttpOptionsDict]`) ·
+  `HttpOptions.timeout` ยังเป็นมิลลิวินาที (`"Timeout for the request in milliseconds."`) ·
+  `types.Content(role=, parts=)` · `types.Part.from_text(text=)` (keyword-only) ·
+  `generate_content(model=, contents=, config=)` · `GenerateContentConfig(system_instruction=, temperature=, max_output_tokens=)` ·
+  `response.text` (property บน `GenerateContentResponse`)
+- ถอน `pillow` ที่ค้างใน `.venv` ท้องถิ่น (pip ไม่ลบ orphan ให้เอง) — ไม่ได้แตะ `requirements.txt`
+  · บน Render/Docker ที่ build ใหม่ pillow จะไม่ถูกติดตั้งตั้งแต่แรก เพราะ 3.8.0 ไม่บังคับแล้ว
+
+พฤติกรรมที่เปลี่ยน (ไม่อยู่ในรายการ API ด้านบน):
+- 3.0.0 เปลี่ยน API version เริ่มต้นเป็น `v1` (เดิม `v1beta`) — alias อย่าง `gemini-flash-latest` ไม่มีบน v1
+  ⇒ `.env.example` ใช้ `gemini-2.5-flash-lite,gemini-2.5-flash` (ชื่อรุ่นระบุ version) แต่ **ยังไม่พิสูจน์ว่าเรียกได้จริง**
+  ต้องรอ smoke test · ถ้าล้มด้วย 404 รุ่น: ตั้ง `GOOGLE_GENAI_API_VERSION=v1beta` หรือระบุชื่อรุ่นให้ชัด
+- 3.0.0 เปลี่ยน HTTP client เริ่มต้นเป็น `httpx2` และ `httpx` ไม่ถูกติดตั้งอัตโนมัติแล้ว
+  ⇒ `httpx==0.27.2` ที่ pin ไว้ให้ `line-bot-sdk` ไม่ชน เพราะ google-genai ติดตั้ง `httpx2` แยก (`pip check` ผ่าน)
+
+ตาราง pip-audit (snapshot 8 ธ.ค. 2026 · รันใน venv ชั่วคราวแยก ไม่ได้ติดตั้งลง `.venv` ของโปรเจกต์):
+
+| แพ็กเกจ | เวอร์ชัน | ช่องโหว่ (advisory ไม่ซ้ำ) | เวอร์ชันที่แก้แล้ว | หมายเหตุ |
+| --- | --- | --- | --- | --- |
+| pillow | 11.3.0 | 59 | 13.0.0 | หลุดจาก dependency graph แล้วหลัง bump |
+| aiohttp | 3.10.5 | 51 | 3.14.4 | มาจาก `line-bot-sdk` — **ไม่แก้ในงานนี้** |
+| starlette | 0.38.6 | 7 | 1.3.1 | มาจาก `fastapi` — **ไม่แก้ในงานนี้** |
+| python-dotenv | 1.0.1 | 1 | 1.2.2 | **ไม่แก้ในงานนี้** |
+
+- `google-genai==0.3.0` เองไม่ถูกขึ้นบัญชีช่องโหว่ — ที่ถูก yank เพราะ pillow
+- จำนวน advisory เปลี่ยนได้ตามฐานข้อมูล · ดูค่าปัจจุบันด้วยคำสั่ง:
+  `python -m venv <venv-แยก>` → `<venv>\Scripts\python.exe -m pip install pip-audit` → `<venv>\Scripts\python.exe -m pip_audit -r requirements.txt`
+
+เทสต์: รัน `python` กับ `test_*.py` ทุกไฟล์ (สคริปต์ธรรมดา ไม่ใช้ pytest) ก่อนและหลัง bump บนเครื่องเดียวกัน
+- ก่อน bump (0.3.0) และหลัง bump (3.8.0) ผลตรงกันทุกไฟล์ — ไม่มีไฟล์ที่เคยผ่านแล้วล้ม
+- `test_dates` ล้มทั้งสองรอบด้วยเหตุเดิม `sqlite3.OperationalError: unable to open database file`
+  (ข้อจำกัด sandbox `mkdtemp` ตาม §1 — ไม่เกี่ยวกับงานนี้)
+- ดูรายชื่อไฟล์และผลปัจจุบัน: `Get-ChildItem test_*.py` · `git log --oneline -1`
+
+`smoke_gemini.py` (ไม่อยู่ในชุดทดสอบปกติ เพราะต้องใช้ API key จริง):
+- เรียก `ai_agent._call_gemini_fallback` ตัวจริง (ไม่ mock) ด้วยข้อความ "ตอบคำว่า OK คำเดียว"
+- ไม่มี `GLOBAL_GEMINI_API_KEY` → พิมพ์ `SKIP: no key` แล้ว exit 0
+- ได้ข้อความกลับมา → `PASS` + ความยาว + 40 ตัวอักษรแรก (escape) · ได้ `None` → `FAIL` + exit 1
+- ไม่พิมพ์ key · รันด้วยมือ: `$env:GLOBAL_GEMINI_API_KEY = "<key>"` แล้ว `python smoke_gemini.py`
+
+ข้อจำกัด / ยังไม่พิสูจน์:
+- ยังไม่เคยเห็น `PASS` จริง — ต้องใช้ key ของ Human Lead (DeepSeek ห้ามถือ key) ⇒ สถานะ "ยังไม่พิสูจน์"
+- ยังไม่พิสูจน์ว่า `gemini-2.5-flash-lite` / `gemini-2.5-flash` เรียกได้บน API version `v1` (ค่าเริ่มต้นใหม่ของ 3.8.0)
+- `aiohttp` / `starlette` / `python-dotenv` ยังมีช่องโหว่ตามตาราง — งานนี้ไม่แก้ (นอกขอบเขต)
+- งานนี้ทดสอบบน Python 3.13.3 (เครื่องนี้) แต่ Dockerfile ใช้ `python:3.11-slim` — 3.8.0 รองรับ `>=3.11` ตาม metadata
+- branch `task-002-genai-update` push ขึ้น origin แล้วแต่ **ยังไม่ merge เข้า `main`** (Human Lead เป็นผู้ merge)
+- sandbox ของ session ที่ทำงานนี้: `pip install` ต้องรันแบบไม่จำกัดสิทธิ์ (เครือข่ายถูกปิดกั้น ค้างที่ขั้น resolve)
+  และ git เขียนไฟล์ใน `.git` ไม่ได้จนกว่าจะให้สิทธิ์เต็ม — ถ้า session หน้าเจออาการเดียวกัน ให้ขอสิทธิ์ก่อน
