@@ -1,0 +1,19 @@
+# ค่าเฉพาะ Demo Nailly Studio — คัดลอกไปใส่ใน .env หรือหน้า Environment ของเซิร์ฟเวอร์
+# ห้ามคัดลอก token / secret / URL ของคลินิกมาใช้ซ้ำ ให้ใช้ LINE OA และ Google Sheet ใหม่ของ Demo
+DEFAULT_SHOP_NAME=Nailly Studio
+DEFAULT_LINE_TOKEN=<channel access token ของ LINE OA ใหม่: Nailly Studio (Demo)>
+DEFAULT_LINE_SECRET=<channel secret ของ LINE OA ใหม่>
+DEFAULT_APPS_SCRIPT_URL=<URL Apps Script ของ Google Sheet ใหม่>
+DEFAULT_ENABLE_SHEETS=true
+DEFAULT_ENABLE_BOOKING=true
+
+# ช่าง 2 คน = รับได้ 2 คิวพร้อมกัน, บริการที่ไม่ได้ตั้งเวลาไว้ใช้ 60 นาที
+SHOP_CAPACITY=2
+DEFAULT_SERVICE_MINUTES=60
+
+# สำคัญ: ถ้าตั้งเป็น block บอทจะไม่ยอมบอกราคา (ข้อความที่มี "590 บาท" จะถูกแทนด้วยข้อความให้รอแอดมิน)
+# Demo ต้องบอกราคาได้ (คลิป TikTok 1 และ 4) จึงตั้งเป็น warn
+PRICE_GUARD_MODE=warn
+
+# ให้บอทเห็นราคาใหม่ทันทีที่แก้ในชีต (คลิป TikTok 4) — 0 = ดึงใหม่ทุกข้อความ (ใช้กับ Demo เท่านั้น)
+KNOWLEDGE_CACHE_TTL=0
