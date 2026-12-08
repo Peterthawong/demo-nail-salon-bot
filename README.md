@@ -24,6 +24,7 @@ AI Chatbot ที่ตอบลูกค้าร้านทำเล็บใ
 | `sheets_service.py` | คุยกับ Google Apps Script: ดึงข้อมูลร้าน, บันทึก/ยกเลิกคิวลงชีต |
 | `config.py` | อ่านค่าตั้งของแต่ละร้านจาก env (รองรับหลายร้านในเซิร์ฟเวอร์เดียว) |
 | `set_service_duration.py` | ตั้งระยะเวลาของแต่ละบริการ |
+| `apps_script/` | Apps Script ของ Google Sheet ร้าน (วางในชีต แล้ว deploy เป็น Web app — ดู `apps_script/README.md`) |
 | `test_*.py`, `check_*.py` | ชุดทดสอบ |
 | `PROJECT_CONTRACT.md` | กติกาการแก้โค้ด (อ่านก่อนแก้ทุกครั้ง) |
 | `HANDOFF_DEV.md` | บันทึกการพัฒนาและพฤติกรรมของระบบ |

@@ -1,6 +1,6 @@
 # DEV HANDOFF — Demo Nailly Studio (สร้างจาก `ai-chatbot-template`)
 
-อัปเดต: 8 ธ.ค. 2026 (รอบล่าสุด §31) · สถานะ push ดู `git status -sb` (contract ข้อ 10: ห้ามจด SHA/จำนวนที่เปลี่ยนได้)
+อัปเดต: 8 ธ.ค. 2026 (รอบล่าสุด §32) · สถานะ push ดู `git status -sb` (contract ข้อ 10: ห้ามจด SHA/จำนวนที่เปลี่ยนได้)
 **อ่าน §0 ก่อน** — §1–§28 คือประวัติที่ติดมาจาก template (ระบบคลินิก) URL, ร้าน และค่า prod ในหัวข้อเหล่านั้นเป็นของคลินิก ไม่ใช่ของ Demo
 งานของ repo Demo เริ่มที่ §29
 
@@ -699,3 +699,26 @@ M5 เปลี่ยน env แล้วเรียกซ้ำได้ค่
 - ระบบคลินิก (`ai-chatbot-template`) อาจใช้ `gemini-2.5-*` อยู่ — Google ปิดเฉพาะ "ผู้ใช้ใหม่" จึงยังไม่รู้ว่า key คลินิกโดนไหม
   ⇒ เช็ก log Render คลินิกหา `Gemini fallback ... failed` ก่อนเริ่ม TASK_004
 - docstring ของ `smoke_gemini.py` ยังมีตัวอย่างพิมพ์ key ตรง ๆ — แก้พร้อม task ถัดไปที่แตะไฟล์นั้น
+
+## 32. Apps Script + ชีตใหม่ของ Demo (`apps_script/`) (8 ธ.ค. 2026)
+ตัดสินใจ (Human Lead): Demo ไม่ใช้สำเนาชีต/สคริปต์ของคลินิกทันตกรรม — สร้างชีตใหม่ และเก็บสคริปต์ไว้ใน repo ครั้งแรก
+(ของคลินิกยังไม่อยู่ใน repo)
+
+ไฟล์: `apps_script/Code.gs` (วางในชีต) · `apps_script/README.md` (ติดตั้งทีละขั้น) · `apps_script/test_code.js` (เทสต์จำลอง)
+- แท็บ: ข้อมูลร้าน · บริการ · FAQ (หัวคอลัมน์ตรงกับ CSV ใน `demo-data/`) · คิว (บอทเขียน)
+- GET: ประกอบข้อความจาก 3 แท็บ ⇒ ผลตรงกับ `demo-data/nailly_knowledge.txt` ทุกบรรทัด (เทสต์ G2) · ตอบเป็นข้อความล้วน ไม่ใช่ JSON
+- POST: ตามสัญญา §28 ทุกข้อ — ไม่มี action/`create` = เพิ่มแถว · `booking_uid` ซ้ำ = `SUCCESS` ไม่เพิ่มแถว ·
+  `cancel` = สถานะ "ยกเลิกแล้ว" (ไม่ลบแถว · ยกเลิกซ้ำ = `SUCCESS`) · ไม่เจอ uid = `NOT_FOUND` ·
+  Script property `APPS_SCRIPT_SECRET` ตั้งแล้วแต่ secret ไม่ตรง = `UNAUTHORIZED` · JSON เสีย/action แปลก/ไม่มีแท็บคิว = `ERROR`
+- อ่านชื่อลูกค้าจาก `customer_name` หรือ `patient_name` (บอทส่งทั้งคู่) ⇒ ไม่ต้องเปลี่ยน `sheets_service.py`
+- กันพัง: `LockService` กันเขียนชนกัน · แถวคิวตั้งรูปแบบข้อความก่อนเขียน (เบอร์ขึ้นต้น 0 / วันที่ ISO ไม่ถูกแปลง) ·
+  ข้อความขึ้นต้น `=` ถูกเติม `'` (กันสูตรจากแชต) · ตัดแต่ละช่องไม่เกิน 300 ตัวอักษร
+
+ทดสอบ:
+- `node apps_script/test_code.js` — Google services จำลอง ผ่านทุก check
+- ทดสอบร่วมกับ `sheets_service.py` ตัวจริง ผ่านเซิร์ฟเวอร์จำลองที่ตอบ POST ด้วย 302 แล้วให้ GET อ่านผล (แบบ Apps Script จริง):
+  ดึงข้อมูลร้าน / จอง / จองซ้ำ / ยกเลิก = True · ยกเลิก uid ที่ไม่มี และ secret ผิด = False พร้อม log
+- **ยังไม่ได้ทดสอบกับ Google จริง** ⇒ หลัง deploy ให้ทำเช็กลิสต์ใน README (จอง 1 ครั้ง → แถวใหม่ในแท็บคิว · ยกเลิก → สถานะเปลี่ยน)
+
+Env ใหม่ของ Demo: `APPS_SCRIPT_SECRET` (ต้องตรงกับ Script property) — เพิ่มใน `demo-data/env_demo_nailly.txt` แล้ว
+แก้โค้ดสคริปต์ภายหลัง: Manage deployments → Edit → New version (URL เดิม) · ห้ามกด New deployment ถ้าไม่อยากเปลี่ยน URL

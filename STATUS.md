@@ -11,8 +11,8 @@
 
 | # | งาน | ใคร | สถานะ |
 | --- | --- | --- | --- |
-| 1 | ทำสำเนาชีตคลินิกทันตกรรม → ใส่ข้อมูล Nailly (CSV ใน `demo-data/`) → deploy Apps Script → ได้ URL · ถ้าจะเปลี่ยนหัวคอลัมน์ "คนไข้" เป็น "ลูกค้า" ต้องเช็กก่อนว่า Apps Script เขียนแถวตามตำแหน่ง (`appendRow`) ไม่ใช่หาจากชื่อหัวคอลัมน์ | Human | ยังไม่เริ่ม |
-| 2 | Render: Web Service ใหม่ แบบ **Free** จาก repo นี้ · env ตาม `demo-data/env_demo_nailly.txt` ครบทุกบรรทัด — **ต้องมี** `DEFAULT_GROQ_API_KEY` (AI หลัก — สร้าง key ใหม่ `nailly-demo` ในบัญชี Groq เดิม) · `GLOBAL_GEMINI_API_KEY` + `GEMINI_MODELS=gemini-3.5-flash-lite` · `MEDICAL_GUARD_MESSAGE` (คัดลอกข้อความจากไฟล์) | Human | ยังไม่เริ่ม |
+| 1 | สร้าง Google Sheet **ใหม่** (ไม่ใช้สำเนาของคลินิกทันตกรรม) ตาม `apps_script/README.md`: วาง `Code.gs` → รัน `setupSheets` → import CSV 3 ไฟล์ → ตั้ง `APPS_SCRIPT_SECRET` → deploy Web app → ได้ URL | Human | ยังไม่เริ่ม |
+| 2 | Render: Web Service ใหม่ แบบ **Free** จาก repo นี้ · env ตาม `demo-data/env_demo_nailly.txt` ครบทุกบรรทัด — **ต้องมี** `DEFAULT_GROQ_API_KEY` (AI หลัก — สร้าง key ใหม่ `nailly-demo` ในบัญชี Groq เดิม) · `GLOBAL_GEMINI_API_KEY` + `GEMINI_MODELS=gemini-3.5-flash-lite` · `MEDICAL_GUARD_MESSAGE` (คัดลอกข้อความจากไฟล์) · `DEFAULT_APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET` (จากข้อ 1) | Human | ยังไม่เริ่ม |
 | 3 | LINE: ใส่ Webhook `https://<service>.onrender.com/bot/default/webhook` → Verify → Use webhook · ตั้งข้อความสถานะ/ต้อนรับว่าเป็นร้านตัวอย่าง · ปิด auto-reply | Human | ยังไม่เริ่ม |
 | 4 | ทดสอบตามเช็กลิสต์ใน README แล้วถ่ายคลิป TikTok 1–5 (ดูข้อจำกัด Render Free ในข้อเท็จจริงของระบบก่อนอัด) | Human | ยังไม่เริ่ม |
 
@@ -33,6 +33,7 @@
 | (เล็ก) | `.env.example` ยังไม่มีบรรทัด `MEDICAL_GUARD_MESSAGE` (มีใน `env_demo_nailly.txt` แล้ว) | แก้พร้อม task ถัดไปที่แตะ `.env.example` |
 
 ## เสร็จแล้ว
+- **Apps Script + ชีตใหม่ของ Demo** (`apps_script/`) — Claude เขียนตามสัญญา HANDOFF §28 · เทสต์จำลอง `node apps_script/test_code.js` ผ่าน · ทดสอบกับ `sheets_service.py` ตัวจริงผ่านเซิร์ฟเวอร์จำลองที่ตอบ 302 แล้ว · **ยังไม่ได้ทดสอบกับ Google จริง**
 - **TASK_002** google-genai 0.3.0 (yanked) → 3.8.0 · merge แล้ว (PR #2) · ไม่ต้องแก้ `ai_agent.py` · Claude รันเทสต์ซ้ำบน Python 3.11 และ 3.13 ผ่านทุกไฟล์ · `smoke_gemini.py` PASS ด้วย `gemini-3.5-flash-lite` บนเครื่อง Human Lead
 - **HANDOFF_DEV.md ฉบับ Demo** (PR #3) — หัวไฟล์/§0 เป็นของ Demo · ผลของ Render Free · §31 ผล smoke · `.env.example` และ `env_demo_nailly.txt` เพิ่ม Groq / Gemini / `MEDICAL_GUARD_MESSAGE`
 - **TASK_001** ข้อความ medical guard ตั้งผ่าน `MEDICAL_GUARD_MESSAGE` ได้ (merge แล้ว PR #1)
@@ -82,4 +83,4 @@
 
 ## คำถามที่ยังเปิดอยู่
 - nextbrainth.com โฮสต์ที่ไหน (deploy อัตโนมัติจาก GitHub หรือไม่)
-- ชีตคลินิกมีแท็บ/คอลัมน์อะไร (Apps Script ไม่อยู่ใน repo)
+- ชีตคลินิกทันตกรรมมีแท็บ/คอลัมน์อะไร (Apps Script ของคลินิกไม่อยู่ใน repo) — ไม่เกี่ยวกับ Demo แล้ว (Demo ใช้ชีตใหม่) · ต้องรู้ก่อน TASK_004

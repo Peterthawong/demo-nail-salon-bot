@@ -3,7 +3,9 @@
 DEFAULT_SHOP_NAME=Nailly Studio
 DEFAULT_LINE_TOKEN=<channel access token ของ LINE OA ใหม่: Nailly Studio (Demo)>
 DEFAULT_LINE_SECRET=<channel secret ของ LINE OA ใหม่>
-DEFAULT_APPS_SCRIPT_URL=<URL Apps Script ของ Google Sheet ใหม่>
+DEFAULT_APPS_SCRIPT_URL=<Web app URL ของชีตใหม่ (ลงท้าย /exec) — วิธีทำ: apps_script/README.md>
+# ต้องตรงกับ Script property APPS_SCRIPT_SECRET ในชีต · สุ่มใหม่ ห้ามใช้ของคลินิก
+APPS_SCRIPT_SECRET=<รหัสลับที่สุ่มในขั้นที่ 5 ของ apps_script/README.md>
 DEFAULT_ENABLE_SHEETS=true
 DEFAULT_ENABLE_BOOKING=true
 
