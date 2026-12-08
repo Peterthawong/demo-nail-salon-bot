@@ -17,3 +17,13 @@ PRICE_GUARD_MODE=warn
 
 # ให้บอทเห็นราคาใหม่ทันทีที่แก้ในชีต (คลิป TikTok 4) — 0 = ดึงใหม่ทุกข้อความ (ใช้กับ Demo เท่านั้น)
 KNOWLEDGE_CACHE_TTL=0
+
+# AI หลัก (Groq) — ลำดับตาม AI_PROVIDER_ORDER (ค่าเริ่มต้น groq,gemini) · ไม่ตั้ง = บอทพึ่ง Gemini ตัวเดียว
+DEFAULT_GROQ_API_KEY=<API key ของ Groq>
+
+# AI สำรอง (Gemini) — gemini-2.5-* ถูก Google ปิดสำหรับผู้ใช้ใหม่ ถ้าไม่ตั้ง ค่า default ในโค้ดจะได้ 404 (ดู HANDOFF §31)
+GLOBAL_GEMINI_API_KEY=<API key ของ Gemini>
+GEMINI_MODELS=gemini-3.5-flash-lite
+
+# ข้อความแทนเมื่อลูกค้าถามเรื่องยา/อาการ — ไม่ตั้ง = ข้อความเดิมที่พูดถึง "คุณหมอ" ซึ่งไม่ตรงกับร้านเล็บ (ดู HANDOFF §29)
+MEDICAL_GUARD_MESSAGE=<ข้อความที่ Human Lead เลือก>
