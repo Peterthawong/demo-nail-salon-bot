@@ -11,11 +11,10 @@
 
 | # | งาน | ใคร | สถานะ |
 | --- | --- | --- | --- |
-| 1 | ทำสำเนาชีตคลินิก → ใส่ข้อมูล Nailly (CSV ใน `demo-data/`) → deploy Apps Script → ได้ URL | Human | ยังไม่เริ่ม |
-| 2 | เลือกข้อความ `MEDICAL_GUARD_MESSAGE` (ร่างของ Claude อยู่ใน "คำถามที่ยังเปิดอยู่") | Human | รอตัดสินใจ |
-| 3 | Render: Web Service ใหม่ แบบ **Free** จาก repo นี้ · env ตาม `demo-data/env_demo_nailly.txt` ครบทุกบรรทัด — **ต้องมี** `DEFAULT_GROQ_API_KEY` (AI หลัก) · `GLOBAL_GEMINI_API_KEY` + `GEMINI_MODELS=gemini-3.5-flash-lite` · `MEDICAL_GUARD_MESSAGE` | Human | ยังไม่เริ่ม |
-| 4 | LINE: ใส่ Webhook `https://<service>.onrender.com/bot/default/webhook` → Verify → Use webhook · ตั้งข้อความสถานะ/ต้อนรับว่าเป็นร้านตัวอย่าง · ปิด auto-reply | Human | ยังไม่เริ่ม |
-| 5 | ทดสอบตามเช็กลิสต์ใน README แล้วถ่ายคลิป TikTok 1–5 (ดูข้อจำกัด Render Free ในข้อเท็จจริงของระบบก่อนอัด) | Human | ยังไม่เริ่ม |
+| 1 | ทำสำเนาชีตคลินิกทันตกรรม → ใส่ข้อมูล Nailly (CSV ใน `demo-data/`) → deploy Apps Script → ได้ URL · ถ้าจะเปลี่ยนหัวคอลัมน์ "คนไข้" เป็น "ลูกค้า" ต้องเช็กก่อนว่า Apps Script เขียนแถวตามตำแหน่ง (`appendRow`) ไม่ใช่หาจากชื่อหัวคอลัมน์ | Human | ยังไม่เริ่ม |
+| 2 | Render: Web Service ใหม่ แบบ **Free** จาก repo นี้ · env ตาม `demo-data/env_demo_nailly.txt` ครบทุกบรรทัด — **ต้องมี** `DEFAULT_GROQ_API_KEY` (AI หลัก) · `GLOBAL_GEMINI_API_KEY` + `GEMINI_MODELS=gemini-3.5-flash-lite` · `MEDICAL_GUARD_MESSAGE` (คัดลอกข้อความจากไฟล์) | Human | ยังไม่เริ่ม |
+| 3 | LINE: ใส่ Webhook `https://<service>.onrender.com/bot/default/webhook` → Verify → Use webhook · ตั้งข้อความสถานะ/ต้อนรับว่าเป็นร้านตัวอย่าง · ปิด auto-reply | Human | ยังไม่เริ่ม |
+| 4 | ทดสอบตามเช็กลิสต์ใน README แล้วถ่ายคลิป TikTok 1–5 (ดูข้อจำกัด Render Free ในข้อเท็จจริงของระบบก่อนอัด) | Human | ยังไม่เริ่ม |
 
 ## Backlog (เรียงตามลำดับ)
 | Task | งาน | เหตุผล / เงื่อนไข |
@@ -45,7 +44,8 @@
 ## ข้อเท็จจริงของระบบ (อย่าเดา ให้ดูที่นี่)
 | เรื่อง | ค่า |
 | --- | --- |
-| Repo ต้นฉบับ (คลินิก, รันจริง) | `Peterthawong/ai-chatbot-template` · Render แบบเสียเงิน · รัน 2 OA: Demo คลินิก + OA Next Brain (รับลูกค้า) · Provider `Thunder-Dev` |
+| Repo ต้นฉบับ (คลินิกทันตกรรม, รันจริง) | `Peterthawong/ai-chatbot-template` · Render แบบเสียเงิน · รัน 2 OA: Demo คลินิก + OA Next Brain (รับลูกค้า) · Provider `Thunder-Dev` · Demo ร้านเล็บใช้ต้นแบบนี้ ⇒ โค้ดหลักไม่มีคำเรื่องฟันแล้ว (เช็ก 8 ธ.ค.) เหลือแค่ข้อความ medical guard เดิมที่พูดถึง "คุณหมอ" (แทนด้วย `MEDICAL_GUARD_MESSAGE`) |
+| ชื่อช่องที่ส่งให้ Apps Script | `sheets_service.py` ส่งชื่อลูกค้าในช่อง `patient_name` (ชื่อจากต้นแบบทันตกรรม) — **ห้ามเปลี่ยน** ไม่อย่างนั้นต้องแก้ Apps Script ให้ตรงกัน ไม่งั้นบันทึกคิวลงชีตพัง · `actor_type 'patient'` ใน `db.py` ใช้ภายใน ไม่มีใครเห็น |
 | Repo Demo ร้านเล็บ | `Peterthawong/demo-nail-salon-bot` · จะรันบน Render **Free** service แยก · prefix env `DEFAULT_` · webhook `/bot/default/webhook` |
 | Render Free | หลับหลังไม่มีคนใช้ 15 นาที · **ปลุกด้วยการเปิด `/health/default` ในเบราว์เซอร์ก่อนอัดคลิป** (อย่าปลุกด้วยการทัก LINE) · SQLite หายทุกครั้งที่หลับหรือ deploy (คิวในชีตยังอยู่) · **ไม่มี Shell/SSH** ⇒ รัน `set_service_duration.py` บนเซิร์ฟเวอร์ไม่ได้ ทุกบริการนับ 60 นาที · รายละเอียดใน HANDOFF §0 |
 | ผลต่อคลิป (Render Free) | คิวที่จองก่อน service หลับ **ยกเลิกผ่านแชตไม่ได้** และ **ไม่ถูกนับตอนเช็กคิวเต็ม** ⇒ จองและยกเลิกให้จบในช่วงที่ยังตื่น · อย่าทำคลิปโชว์คิวเต็ม/คิวยาวทับกัน |
@@ -69,6 +69,7 @@
 - **google-genai 3.8.0** (8 ธ.ค.) — pin เลขตรงตัว · Gemini ใช้ `gemini-3.5-flash-lite`
 - **งานอัปเดต dependency ต้องรัน smoke test ด้วย key จริงก่อน merge** ไม่ใช่หลัง merge (บทเรียน TASK_002: เทสต์ปกติไม่เรียก API จริง)
 - **Groq ต้องใส่ใน env ของ Demo** (8 ธ.ค.)
+- **Medical guard ของ Demo คง `block`** (8 ธ.ค.) — ร้านเล็บก็โดนถามเรื่องเชื้อรา/แพ้เจล/เล็บขบ และ AI ไม่ควรแนะนำยาในนามร้าน · ข้อความ: `เรื่องอาการหรือการใช้ยา แนะนำปรึกษาแพทย์หรือเภสัชกรนะคะ 🙏 ถ้าต้องการจองคิว ทักมาได้เลยค่ะ` (อยู่ใน `env_demo_nailly.txt` · ไม่มีคำใน `_MEDICAL_TOKENS`)
 
 ## งานธุรกิจค้าง
 - [ ] เติม `[ชื่อของคุณ]` และพื้นหลังในหน้า "เกี่ยวกับเรา" ของ nextbrainth.com (ทั้ง TH/EN)
@@ -79,7 +80,6 @@
 - [ ] แก้โปรไฟล์ Fastwork ที่เขียนว่าใช้ n8n → เขียนด้วย Python
 
 ## คำถามที่ยังเปิดอยู่
-- **ข้อความ `MEDICAL_GUARD_MESSAGE`** — ร่างของ Claude: `เรื่องอาการหรือการใช้ยา ทางร้านขอแนะนำให้ปรึกษาแพทย์หรือเภสัชกรนะคะ 🙏 ถ้าต้องการจองคิวหรือสอบถามบริการ ทักมาได้เลยค่ะ` · ห้ามใส่คำที่อยู่ใน `_MEDICAL_TOKENS` (HANDOFF §29)
 - **ยอมรับข้อจำกัด Render Free สำหรับระดับ 1 ไหม** (เวลาบริการ 60 นาทีทุกบริการ · ยกเลิกคิวได้เฉพาะช่วงที่ยังตื่น) — Claude แนะนำยอมรับ ถ้าไม่ยอมรับ ทางเลือกคือ Render เสียเงิน + ดิสก์ หรือทำแถว "เวลาบริการจาก env/ชีต" ใน Backlog ก่อน
 - **Groq key ของ Demo ใช้ตัวเดียวกับคลินิกหรือแยก** — ใช้ร่วมได้ตามสัญญาข้อ 6 แต่จะแบ่งโควตากัน · แยกจะปลอดภัยกว่า
 - nextbrainth.com โฮสต์ที่ไหน (deploy อัตโนมัติจาก GitHub หรือไม่)
