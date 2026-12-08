@@ -1,36 +1,55 @@
-# PROJECT CONTRACT — Dental Chatbot Phase 2
+# PROJECT CONTRACT — Demo: Nailly Studio (ร้านทำเล็บสมมติ)
 
 ## บริบท
-- ทีม: 2 คน (Human Lead + Deepseek V.4 Flash)
-- Repo: ai-chatbot-template (flat monolith, SQLite, FastAPI)
-- Phase 1 กำลังทำ: chatbot + RAG + booking + guard (test_guard.py)
-- Phase 2 กำลังทำ: Medical-Grade Reliability
+- Repo: demo-nail-salon-bot (Private) สร้างจาก template `ai-chatbot-template`
+- จุดประสงค์: Demo ให้ลูกค้าทดลองคุย + อัดคลิปโปรโมต (TikTok / Fastwork) — ไม่ใช่ร้านจริง ไม่มีลูกค้าจริง
+- ทีม: Human Lead (ตัดสินใจ + deploy) · DeepSeek (เขียนโค้ดตาม task) · Claude (เขียนสเปก + ตรวจโค้ดก่อน merge)
+- Repo คลินิก (`ai-chatbot-template`) เป็นต้นฉบับ — repo นี้ห้ามย้อนไปแก้ต้นฉบับ
 
 ## หลักการที่ห้ามละเมิด (NON-NEGOTIABLE)
 1. AI ห้ามเขียน DB โดยตรง — emit JSON intent เท่านั้น
 2. ห้าม UPDATE/DELETE ใน appointment_commits — append-only
 3. ทุก write ผ่าน BookingEngine.push() + validator เท่านั้น
 4. ถ้า RAG ไม่มี source → handover to admin (ห้ามเดา)
-5. ห้ามแตะ sheets_service.py จนถึง Sprint 2
+5. **Demo ปรับที่ข้อมูลและ config ก่อนเสมอ** — ข้อมูลร้าน (Google Sheet / STATIC_KNOWLEDGE), `.env`,
+   `services` duration ผ่าน `set_service_duration.py` · ห้ามแก้ core (`ai_agent.py`, `db.py`, `main.py`,
+   `sheets_service.py`, `config.py`) เพื่อให้ Demo ดูดี ถ้าจำเป็นต้องแก้ core → ขออนุญาต Human Lead ก่อน
+6. **ห้ามใช้ทรัพยากรของคลินิก** — LINE OA, LINE token/secret, Google Sheet, Apps Script URL, `APPS_SCRIPT_SECRET`
+   และไฟล์ฐานข้อมูลต้องแยกจากคลินิกทั้งหมด
+7. **ห้าม commit ความลับ** — `.env` จริง, token, API key ห้ามเข้า git (มีแค่ `.env.example` ที่เป็นค่าตัวอย่าง)
+8. **ข้อมูลใน Demo ต้องเป็นข้อมูลสมมติ** — ห้ามชื่อ เบอร์ หรือ LINE userId ของคนจริงใน test, ชีต, คลิป หรือเอกสาร
+
+## ค่าที่ Demo นี้ตั้งต่างจากคลินิก (ห้ามเปลี่ยนโดยไม่ขอ)
+- `PRICE_GUARD_MODE=warn` — Demo ต้องตอบราคาได้ (ถ้า `block` บอทจะไม่บอกราคาเลย)
+- `KNOWLEDGE_CACHE_TTL=0` — แก้ชีตแล้วบอทเห็นทันที (ใช้อัดคลิป) · ใช้กับ Demo เท่านั้น
+- `SHOP_CAPACITY=2` (ช่าง 2 คน) · `DEFAULT_SERVICE_MINUTES=60`
+- `MEDICAL_GUARD_MODE` คงค่าเริ่มต้น (block) — ร้านเล็บไม่ควรวินิจฉัยหรือแนะนำยาเหมือนกัน
+
+## การรับแก้บั๊กจาก template (ต้นฉบับ)
+- repo ที่สร้างจาก template ไม่รับอัปเดตอัตโนมัติ
+- แก้บั๊ก core ที่ต้นฉบับก่อน แล้วค่อยดึงมา repo นี้ทีละ commit (`git cherry-pick`) — ห้าม merge ทั้งก้อน
+- ทุกครั้งที่ดึงมา ต้องรัน test ทั้งหมดใน repo นี้ซ้ำ และบันทึกใน HANDOFF_DEV.md ว่าดึง commit ไหนมา
 
 ## สิ่งที่ห้ามทำ (ANTI-SCOPE)
 - ห้าม refactor นอก module ที่ระบุใน task
 - ห้ามเพิ่ม dependency ใหม่โดยไม่ขออนุญาต
 - ห้ามเขียน abstraction layer "เผื่ออนาคต"
 - ห้ามลบ test เดิม (ย้ายได้เท่านั้น)
-- ห้ามเปลี่ยน behavior ของ ai_agent.py ใน Sprint 1
+- ห้ามเพิ่มฟีเจอร์ที่ Demo ไม่ได้ใช้ (ฟีเจอร์ใหม่ทำที่ต้นฉบับ แล้วค่อยนำมาโชว์)
 
 ## Definition of Done (ทุก task)
 - [ ] Code รันผ่าน pytest ทั้งหมด
 - [ ] มี unit test ครอบ reject reason ใหม่ (ถ้ามี)
-- [ ] Commit message ตาม pattern: feat(module): / test(module): / fix(module):
+- [ ] Commit message ตาม pattern: feat(module): / test(module): / fix(module): / docs(module): / chore(demo):
 - [ ] ไม่มี print() — ใช้ logging เท่านั้น
-- [ ] อัปเดต HANDOFF_DEV.md ถ้าเปลี่ยน interface
+- [ ] อัปเดต HANDOFF_DEV.md ถ้าเปลี่ยน interface หรือ config ของ Demo
+- [ ] ทดลองคุยกับ LINE OA Demo จริงอย่างน้อย 1 รอบหลัง deploy (ถาม FAQ 1 ข้อ + จองคิว 1 ครั้ง + ถามเรื่องที่ไม่มีข้อมูล 1 ข้อ)
 
 ## รูปแบบการตอบกลับ
 - ถ้า task ไม่ชัด → ถามก่อน ห้ามเดา
 - ถ้าต้องแตะไฟล์นอก scope → ขออนุญาตก่อน
 - ถ้าเจอ bug นอก scope → บันทึกใน HANDOFF_DEV.md ห้ามแก้เอง
+- ส่งงานให้ตรวจ: แนบ `git show --stat HEAD` + ผล test จริง (ไม่สรุปเอง)
 
 ## บทเรียนจาก Phase 1 (บังคับใช้)
 เกิดจากความผิดพลาดจริงใน Phase 1 ไม่ใช่ทฤษฎี
@@ -38,47 +57,31 @@
 1. **Patch script ต้อง `compile()` ก่อน `write_text()` เสมอ**
    สคริปต์ที่แก้ไฟล์ .py ต้องประกอบสตริงทั้งไฟล์แล้ว `compile(out, path, "exec")` ก่อนเขียน
    ถ้าไม่ผ่านให้ raise แล้วจบ — ไฟล์จริงต้องไม่ถูกแตะด้วยสคริปต์ที่ยังไม่ผ่าน compile
-   (Phase 1 กันไฟล์ ai_agent.py พังได้ 3 ครั้งด้วยวิธีนี้)
    ไฟล์ .md/.sql ไม่ใช้ `compile()` — ใช้การนับ anchor + เขียนตรง
 
 2. **หลัง commit ทุกครั้งต้อง `git show --stat HEAD`**
    ตรวจว่าไฟล์ที่ตั้งใจแก้อยู่ใน commit จริงและจำนวนไฟล์ตรง
-   (Phase 1 พบว่า db.py ถูก commit ปนไปกับอีกเรื่อง เพราะ `git add` ค้างจากรอบก่อน
-   โดยสังเกตจาก "1 file changed" ที่ไม่ตรงความคาดหมาย)
 
 3. **`git add` ต้องระบุชื่อไฟล์ ไม่ใช้ `.`**
-   กันไฟล์ทดลอง (patch_*.py, *.out, *.txt) หลุดเข้า commit
+   กันไฟล์ทดลอง (patch_*.py, *.out, *.txt) และ `.env` หลุดเข้า commit
 
 4. **อย่ากล่าวว่าสิ่งใดสำเร็จก่อนเห็น output จริง**
-   ข้อความ template ที่เรียกมาตรง ๆ ไม่ใช่ผลทดสอบ end-to-end
    การอ่านชื่อฟังก์ชันไม่ใช่การรู้พฤติกรรม — ต้องรันหรืออ่าน source เต็มก่อนสรุป
 
 ## บทเรียนจาก Session 2-3 (บังคับใช้)
-เกิดจากความผิดพลาดจริงของ AI ใน session 2-3 (3 ธ.ค. 2026) ไม่ใช่ทฤษฎี
 
 5. **ห้ามเขียน anchor แบบ "ต่อท้าย" จากความจำว่าอะไรคือท้ายไฟล์**
    ต้องอ่านท้ายไฟล์จริงก่อน (`Get-Content <file> | Select-Object -Last 5`)
-   ผิดจริง 3 ครั้ง: guard "ท้ายไฟล์คือ commit_count" (แต่ patch ก่อนหน้าได้ต่อ `stream_id_for` ไว้แล้ว) ·
-   anchor `- strftime` ที่คิดว่าเป็นท้าย §13 (จริง ๆ มี §14–16 ต่อท้าย) ⇒ §17 ไปคั่นกลางเอกสาร
 
 6. **ห้ามตั้งเกณฑ์นับจาก regex ที่ยังไม่ทดสอบกับ output จริง**
-   `Select-String "^(PASS|FAIL)"` นับบรรทัดสรุป `FAILED: 0` เป็น check ที่ 28
-   ⇒ ถ้าจะนับ ให้ทดสอบ regex กับ output ตัวอย่างก่อน หรือใช้ตัวเลขที่โปรแกรมพิมพ์เอง
 
 7. **patch script ต้องรายงาน anchor ที่ผิดจริง**
-   `raise SystemExit("... %d" % i)` ที่ `i` leak จาก loop ก่อนหน้า จะรายงาน anchor ผิดตัวตลอด
-   ⇒ ทุก loop ที่อ้าง `i` ต้อง `for i, (old, new) in enumerate(PAIRS, 1)`
+   ทุก loop ที่อ้าง `i` ต้อง `for i, (old, new) in enumerate(PAIRS, 1)`
 
 8. **เบี่ยงจากสเปกต้องแจ้งก่อน commit ไม่ใช่แก้เงียบ**
-   session 3: เปลี่ยนชื่อ `_parse_slot_minutes`→`_hhmm_to_minutes` · เปลี่ยน `return overlaps >= capacity`
-   เป็น early exit — ผลลัพธ์เท่ากัน แต่ต้องแจ้งพร้อมเหตุผล ผู้ตรวจจะได้ตัดสินได้
 
 9. **แยกให้ชัดระหว่าง "ไม่พัง" กับ "ทำงาน"**
-   guard booking claim: deploy แล้ว ไม่มี false positive ⇒ นั่นคือ "ไม่พัง" ไม่ใช่ "ทำงาน"
-   เพราะยังไม่เคยเห็น `reply guard tripped` ใน log เลย — รายงานต้องระบุว่า "ยังไม่พิสูจน์"
+   ยังไม่เคยเห็นพฤติกรรมนั้นใน log จริง = รายงานว่า "ยังไม่พิสูจน์"
 
 10. **ห้ามเขียนค่าที่เปลี่ยนได้ (SHA / จำนวน commit / จำนวนไฟล์หรือ check) ลงเอกสาร**
-    ค่าเหล่านี้เปลี่ยนทุกครั้งที่ commit หรือเพิ่มเทสต์ ⇒ เอกสารจะผิดเงียบ ๆ และคนอ่านเอาไปใช้ต่อ
-    (หัว HANDOFF เคยปัก SHA ของ origin/main ไว้ แล้วล้าสมัยหลัง push · จำนวนไฟล์/check ที่เคยจดก็ไม่ตรงของจริง)
-    ให้เขียน**คำสั่งที่ใช้ดูค่า**แทน: `git log --oneline -1` · `git status -sb` · `Get-ChildItem test_*.py`
-    ถ้าจำเป็นต้องเก็บ snapshot ให้ระบุวันที่และคำว่า "ณ ตอนนั้น" — ห้ามให้ผู้อ่านเข้าใจว่าเป็นค่าปัจจุบัน
+    ให้เขียนคำสั่งที่ใช้ดูค่าแทน: `git log --oneline -1` · `git status -sb` · `Get-ChildItem test_*.py`
