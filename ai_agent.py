@@ -744,6 +744,12 @@ def _guard_mode(name: str, default: str) -> str:
     return default if default in GUARD_MODES else "warn"
 
 
+def _medical_guard_message() -> str:
+    """Customer text for a blocked medical reply. MEDICAL_GUARD_MESSAGE overrides; read on every call."""
+    value = (os.getenv("MEDICAL_GUARD_MESSAGE") or "").strip()
+    return value or _MSG_MEDICAL_GUARD_CUSTOMER
+
+
 _SHADOW_ACTION_BY_STATE = {
     "new": "CREATE",
     "retry": "RESCHEDULE",
@@ -886,7 +892,7 @@ def _guard_risky_reply(text: str) -> tuple:
     medical_mode = _guard_mode("MEDICAL_GUARD_MODE", "block")
     if medical_mode != "off" and _guard_medical_hit(compact):
         if medical_mode == "block":
-            return _MSG_MEDICAL_GUARD_CUSTOMER, GUARD_KIND_MEDICAL, medical_mode
+            return _medical_guard_message(), GUARD_KIND_MEDICAL, medical_mode
         return text, GUARD_KIND_MEDICAL, medical_mode
     claim_mode = _guard_mode("BOOKING_CLAIM_GUARD_MODE", "block")
     if claim_mode != "off" and _guard_booking_claim_hit(compact):

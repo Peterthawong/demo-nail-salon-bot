@@ -38,7 +38,8 @@
 - ห้ามเพิ่มฟีเจอร์ที่ Demo ไม่ได้ใช้ (ฟีเจอร์ใหม่ทำที่ต้นฉบับ แล้วค่อยนำมาโชว์)
 
 ## Definition of Done (ทุก task)
-- [ ] Code รันผ่าน pytest ทั้งหมด
+- [ ] รัน `test_*.py` ทุกไฟล์ด้วย `python` แล้วผ่าน (ไฟล์ทดสอบเป็นสคริปต์ธรรมดา ไม่ได้ใช้ pytest — ดู README) ·
+      ไฟล์ที่ล้มเพราะข้อจำกัดเดิมที่บันทึกไว้ใน HANDOFF_DEV.md ให้ระบุชื่อไฟล์และเหตุผล
 - [ ] มี unit test ครอบ reject reason ใหม่ (ถ้ามี)
 - [ ] Commit message ตาม pattern: feat(module): / test(module): / fix(module): / docs(module): / chore(demo):
 - [ ] ไม่มี print() — ใช้ logging เท่านั้น

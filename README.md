@@ -56,6 +56,7 @@ uvicorn main:app --reload --port 8000
 | `SHOP_CAPACITY` | จำนวนคิวที่รับพร้อมกันได้ (Demo = 2) |
 | `DEFAULT_SERVICE_MINUTES` | ระยะเวลาบริการที่ไม่ได้ตั้งไว้ (ค่าเริ่มต้น 60) |
 | `PRICE_GUARD_MODE` | `warn` = บอทบอกราคาได้ · `block` = บอทไม่บอกราคา ให้รอแอดมิน (Demo ใช้ `warn`) |
+| `MEDICAL_GUARD_MESSAGE` | ข้อความแทนเมื่อบอทถูกกันเรื่องยา/อาการ (ไม่ตั้ง = ข้อความเดิมที่อ้างถึงคุณหมอ) |
 | `KNOWLEDGE_CACHE_TTL` | วินาทีที่จำข้อมูลชีตไว้ (Demo ใช้ `0` = ดึงใหม่ทุกข้อความ) |
 | `ADMIN_API_KEY` | ต้องตั้งก่อนใช้ endpoint `/admin/...` (ไม่ตั้ง = ปิด) |
 | `APPS_SCRIPT_SECRET` | รหัสลับที่ส่งให้ Apps Script ตรวจ (ต้องตรงกับฝั่งสคริปต์) |
