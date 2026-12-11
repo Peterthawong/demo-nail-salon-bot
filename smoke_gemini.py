@@ -3,8 +3,9 @@
 ไม่อยู่ในชุดทดสอบปกติ (ขึ้นต้นด้วย `smoke_` ไม่ใช่ `test_`) เพราะต้องใช้ API key จริง
 รันด้วยมือ:
 
-    $env:GLOBAL_GEMINI_API_KEY = "<key>"
+    $env:GLOBAL_GEMINI_API_KEY = Read-Host -Prompt "GEMINI_API_KEY"
     python smoke_gemini.py
+    Remove-Item Env:\\GLOBAL_GEMINI_API_KEY
 
 - ไม่มี key → พิมพ์ `SKIP: no key` แล้ว exit 0 (รันในที่ไม่มี key ได้ ไม่ล้ม)
 - ได้ข้อความกลับมา → พิมพ์ `PASS` + ความยาวคำตอบ แล้ว exit 0
@@ -20,8 +21,8 @@ import time
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-# ต้องตรงกับค่าแรกของ GEMINI_MODELS ใน .env.example (ใช้เมื่อไม่ได้ตั้ง env)
-DEFAULT_MODEL = "gemini-2.5-flash-lite"
+# ต้องตรงกับค่าเริ่มต้นของ GEMINI_MODELS ใน config.get_shop_config (ใช้เมื่อไม่ได้ตั้ง env)
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 TIMEOUT_MS = 30000
 PREVIEW_CHARS = 40
 

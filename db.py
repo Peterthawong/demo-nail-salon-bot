@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from shop_env import shop_setting
+
 logger = logging.getLogger(__name__)
 
 DB_ENV = os.getenv("BOOKING_DB_PATH", "").strip()
@@ -205,18 +207,21 @@ def _hhmm_to_minutes(value) -> int | None:
 
 
 def _service_minutes(conn, shop_id: str, service_name: str) -> int:
-    """Duration for a service: services.duration_min, else DEFAULT_SERVICE_MINUTES.
+    """Duration for a service: services.duration_min, else the per-shop default.
 
-    The env fallback is read on every call, not at import, so it can be changed
-    at runtime (tests rely on that).
+    DEFAULT_SERVICE_MINUTES is resolved per shop (the shop value, then the
+    server-wide value, then 60) on every call, not at import, so it can be
+    changed at runtime (tests rely on that).
     """
-    raw = os.getenv("DEFAULT_SERVICE_MINUTES", "").strip()
-    try:
-        default = int(raw)
-    except ValueError:
-        default = 60
-    if default <= 0:
-        default = 60
+    default = 60
+    for raw in shop_setting(shop_id, "DEFAULT_SERVICE_MINUTES"):
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            default = value
+            break
     name = str(service_name or "").strip()
     if not name:
         return default
@@ -229,19 +234,22 @@ def _service_minutes(conn, shop_id: str, service_name: str) -> int:
     return int(row[0])
 
 
-def _shop_capacity() -> int:
+def _shop_capacity(shop_id: str = "") -> int:
     """How many bookings one shop can run at the same time.
 
-    Read on every call, not at import, so a shop can be retuned without a
-    redeploy. Anything unparseable or below one falls back to one room, which
-    is the behaviour before capacity existed.
+    SHOP_CAPACITY is resolved per shop (the shop value, then the server-wide
+    value, then one room) and read on every call, not at import, so a shop can
+    be retuned without a redeploy. An invalid value is skipped so the next
+    candidate wins; one room is the behaviour before capacity existed.
     """
-    raw = (os.getenv("SHOP_CAPACITY", "1") or "1").strip()
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return 1
-    return value if value > 0 else 1
+    for raw in shop_setting(shop_id, "SHOP_CAPACITY"):
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return 1
 
 
 def _slot_taken(
@@ -261,7 +269,7 @@ def _slot_taken(
     if start is None:
         return False
     end = start + _service_minutes(conn, shop_id, service_name)
-    capacity = _shop_capacity()
+    capacity = _shop_capacity(shop_id)
     overlaps = 0
     rows = conn.execute(
         "SELECT booking_time, service_name FROM bookings"

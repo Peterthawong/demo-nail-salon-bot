@@ -722,3 +722,55 @@ M5 เปลี่ยน env แล้วเรียกซ้ำได้ค่
 
 Env ใหม่ของ Demo: `APPS_SCRIPT_SECRET` (ต้องตรงกับ Script property) — เพิ่มใน `demo-data/env_demo_nailly.txt` แล้ว
 แก้โค้ดสคริปต์ภายหลัง: Manage deployments → Edit → New version (URL เดิม) · ห้ามกด New deployment ถ้าไม่อยากเปลี่ยน URL
+
+## 33. TASK_003 — ตั้งค่ารายร้าน 7 ค่า (`shop_env.py`) (11 ธ.ค. 2026)
+ย้ายค่า 7 ตัวที่เคยเป็นค่ารวมทั้งเซิร์ฟเวอร์ให้ตั้งรายร้านได้ โดยยังใช้ค่ารวมเดิมเป็นค่าสำรอง
+ไฟล์ใหม่ `shop_env.py` (import `os` อย่างเดียว **ห้ามใส่ `load_dotenv`**) · แก้ `db.py` · `ai_agent.py` ·
+`main.py` (เฉพาะ `/health/{shop_id}`) · `config.py` (เฉพาะค่าเริ่มต้น `GEMINI_MODELS`)
+
+กติกาการอ่านค่า — `shop_env.shop_setting(shop_id, name) -> (per_shop_raw, global_raw)`
+1. ค่ารายร้าน = `{shop_id.strip().upper()}_{ชื่อเดิม}` · `shop_id` ว่างหรือมีแต่ช่องว่าง = ข้ามขั้นนี้
+2. ไม่มี หรือเป็นช่องว่างล้วน → ใช้ค่ารวมชื่อเดิม
+3. ค่ารายร้านผิดรูปแบบ → **ใช้ค่ารวมก่อน** ไม่ใช่ค่าเริ่มต้น · ถ้าค่ารวมผิด/ไม่มี → ค่าเริ่มต้นในโค้ด
+   (guard mode ต้องอยู่ใน `GUARD_MODES` · ตัวเลขต้อง parse ได้ และ `SHOP_CAPACITY`/`DEFAULT_SERVICE_MINUTES` > 0 ·
+   `KNOWLEDGE_CACHE_TTL` >= 0 · ข้อความต้องไม่ว่าง)
+4. อ่าน `os.environ` ทุกครั้งที่เรียก ไม่ cache (เทสต์เดิมเปลี่ยน env ระหว่างรัน)
+5. `shop_env.py` ห้าม import `config` — `config.py` เรียก `load_dotenv()` ตอน import และจะเติมค่าจาก `.env`
+   ของแต่ละเครื่องกลับมาให้เทสต์ที่ `pop` env ก่อน `import db` ⇒ ผลเทสต์จะขึ้นกับเครื่อง (เหตุผลที่แยกไฟล์)
+
+ตารางชื่อ env
+| ค่ารวม | ร้าน `default` | ร้าน `nailly` |
+| --- | --- | --- |
+| `PRICE_GUARD_MODE` | `DEFAULT_PRICE_GUARD_MODE` | `NAILLY_PRICE_GUARD_MODE` |
+| `MEDICAL_GUARD_MODE` | `DEFAULT_MEDICAL_GUARD_MODE` | `NAILLY_MEDICAL_GUARD_MODE` |
+| `BOOKING_CLAIM_GUARD_MODE` | `DEFAULT_BOOKING_CLAIM_GUARD_MODE` | `NAILLY_BOOKING_CLAIM_GUARD_MODE` |
+| `MEDICAL_GUARD_MESSAGE` | `DEFAULT_MEDICAL_GUARD_MESSAGE` | `NAILLY_MEDICAL_GUARD_MESSAGE` |
+| `KNOWLEDGE_CACHE_TTL` | `DEFAULT_KNOWLEDGE_CACHE_TTL` | `NAILLY_KNOWLEDGE_CACHE_TTL` |
+| `SHOP_CAPACITY` | `DEFAULT_SHOP_CAPACITY` | `NAILLY_SHOP_CAPACITY` |
+| `DEFAULT_SERVICE_MINUTES` | `DEFAULT_DEFAULT_SERVICE_MINUTES` | `NAILLY_DEFAULT_SERVICE_MINUTES` |
+
+กับดัก `DEFAULT_SERVICE_MINUTES`
+ชื่อรวมขึ้นต้นด้วย `DEFAULT_` ซึ่งเป็น prefix ของร้าน `default` ด้วย — ต้องถือเป็น **ค่ารวมเสมอ**
+ห้ามตีความเป็นค่าของร้าน `default` · ร้าน `default` ตั้งของตัวเองได้ที่ `DEFAULT_DEFAULT_SERVICE_MINUTES`
+(`test_shop_settings.py` ครอบทั้งสองทาง)
+
+พฤติกรรมที่เปลี่ยน / ต้องรู้
+- `_guard_risky_reply(text, shop_id="")` · `_guard_mode(name, default, shop_id="")` ·
+  `_medical_guard_message(shop_id="")` · `db._shop_capacity(shop_id="")` — ผู้เรียกเดิมและเทสต์เดิมไม่ต้องแก้
+- `ai_agent.CACHE_TTL_SECONDS` (ค่าคงที่ตอน import) ถูกแทนด้วย `_knowledge_cache_ttl(shop_id)` ที่อ่านทุกครั้ง
+- ค่า `KNOWLEDGE_CACHE_TTL` ที่ผิดรูปแบบ **ไม่ทำให้ import ล้มแล้ว** (เดิม `int()` ตอน import ทำแอป crash) → ใช้ 60
+- ไม่ตั้ง key รายร้านเลย = พฤติกรรมเดิมทุกอย่าง (มีเทสต์พิสูจน์)
+- `/health/{shop_id}` เพิ่ม `settings` ครบ 7 ค่า พร้อม `source` = `shop` / `global` / `default` ·
+  `MEDICAL_GUARD_MESSAGE` แสดงแค่ `chars` ไม่แสดงข้อความ (endpoint เป็น public)
+
+ตรวจว่าไม่ตั้งค่ารายร้าน = พฤติกรรมเดิม
+`python test_shop_settings.py` · `python test_health.py` · `python test_capacity.py` · `python test_guard.py` ·
+`python test_medical_message.py` · รันทุกไฟล์: `Get-ChildItem test_*.py | ForEach-Object { python $_.Name }`
+`test_dates.py` ยังล้มใน sandbox ของ DeepSeek (mkdtemp) ตามข้อจำกัดเดิม ไม่เกี่ยวกับงานนี้
+
+สิ่งที่ TASK_004 ต้องทำต่อที่ template
+- นำ `shop_env.py` + `db.py` + `ai_agent.py` + `main.py` ไปทีละ commit (`git cherry-pick`) — ห้าม merge ทั้งก้อน
+  และห้ามให้ `db.py` import `config` (เหตุผลข้อ 5 ด้านบน)
+- คงค่าเริ่มต้น `GEMINI_MODELS` ของ template เป็น `gemini-3.5-flash-lite`
+- ตรวจว่า env เดิมของคลินิกไม่ถูกตีความเป็นค่ารายร้าน (เช่น `DEFAULT_SERVICE_MINUTES` ยังเป็นค่ารวม)
+- หลัง deploy เปิด `/health/<shop_id>` ของคลินิก แล้วดู `settings[].source` ว่าตรงกับ env ที่ตั้งไว้

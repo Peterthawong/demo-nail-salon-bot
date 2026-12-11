@@ -52,6 +52,44 @@ check("health: commits total", res.get("commits_total") == 2, res.get("commits_t
 check("health: push_sent kept", res.get("push_sent") == 0, res.get("push_sent"))
 check("health: pending_sync kept", res.get("pending_sync") == 0, res.get("pending_sync"))
 
+# --- TASK_003: effective per-shop settings ---------------------------------
+MSG = "\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u0e17\u0e14\u0e2a\u0e2d\u0e1a health"
+os.environ["SHOP_CAPACITY"] = "2"
+os.environ["DEFAULT_SHOP_CAPACITY"] = "3"
+os.environ["PRICE_GUARD_MODE"] = "warn"
+os.environ["DEFAULT_PRICE_GUARD_MODE"] = "block"
+os.environ["KNOWLEDGE_CACHE_TTL"] = "60"
+os.environ["DEFAULT_KNOWLEDGE_CACHE_TTL"] = "0"
+os.environ["DEFAULT_SERVICE_MINUTES"] = "45"
+os.environ["MEDICAL_GUARD_MESSAGE"] = MSG
+
+res = asyncio.run(main.shop_health("default"))
+st = res.get("settings") or {}
+check("health: settings has 7 entries", len(st) == 7, sorted(st))
+check("health: capacity comes from the shop",
+      st.get("shop_capacity") == {"value": 3, "source": "shop"}, st.get("shop_capacity"))
+check("health: price mode comes from the shop",
+      st.get("price_guard_mode") == {"value": "block", "source": "shop"}, st.get("price_guard_mode"))
+check("health: ttl comes from the shop",
+      st.get("knowledge_cache_ttl") == {"value": 0, "source": "shop"},
+      st.get("knowledge_cache_ttl"))
+check("health: medical mode falls back to the default",
+      st.get("medical_guard_mode") == {"value": "block", "source": "default"},
+      st.get("medical_guard_mode"))
+check("health: medical message is a length and a source only",
+      st.get("medical_guard_message") == {"chars": len(MSG), "source": "global"},
+      st.get("medical_guard_message"))
+check("health: DEFAULT_SERVICE_MINUTES stays global for shop default",
+      st.get("default_service_minutes") == {"value": 45, "source": "global"},
+      st.get("default_service_minutes"))
+check("health: the configured message text is not echoed", MSG not in str(res), "")
+
+for _key in ("SHOP_CAPACITY", "DEFAULT_SHOP_CAPACITY", "PRICE_GUARD_MODE",
+             "DEFAULT_PRICE_GUARD_MODE", "KNOWLEDGE_CACHE_TTL",
+             "DEFAULT_KNOWLEDGE_CACHE_TTL", "DEFAULT_SERVICE_MINUTES",
+             "MEDICAL_GUARD_MESSAGE"):
+    os.environ.pop(_key, None)
+
 grab.lines.clear()
 asyncio.run(main.log_shops_on_startup())
 joined = "\n".join(grab.lines)
