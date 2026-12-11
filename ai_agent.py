@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 from google import genai
 from google.genai import types
 import db
+from shop_env import shop_setting
 from sheets_service import get_shop_knowledge, save_booking_to_sheets, cancel_booking_in_sheets
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,7 @@ PENDING_BOOKINGS = db.SqliteDict("pending_booking")
 SLOT_BLOCKED = db.SqliteDict("slot_blocked")
 CUSTOMER_PROFILES = db.SqliteDict("customer_profile")
 KNOWLEDGE_CACHE: dict[str, tuple[float, str]] = {}
-CACHE_TTL_SECONDS = int(os.getenv("KNOWLEDGE_CACHE_TTL", "60"))  # seconds; 0 = always fresh
+
 
 GROQ_PRIMARY_MODELS = [
     "openai/gpt-oss-120b",
@@ -47,9 +48,27 @@ def _get_thai_now_text() -> str:
     return f"วัน{day_name}ที่ {now.day} {month_name} พ.ศ. {be_year} (ค.ศ. {now.year}) เวลา {now.strftime('%H:%M')} น."
 
 
+def _knowledge_cache_ttl(shop_id: str) -> int:
+    """Seconds to cache sheet knowledge for one shop. Read on every call.
+
+    0 means always fresh. A bad shop value falls back to the server-wide value,
+    then to 60; a bad server-wide value used to crash at import (int() at module
+    level), so it is treated as unset here.
+    """
+    for raw in shop_setting(shop_id, "KNOWLEDGE_CACHE_TTL"):
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if value >= 0:
+            return value
+    return 60
+
+
 async def _get_cached_knowledge(shop_id: str, apps_script_url: str) -> str:
     cache_key = f"{shop_id}|{apps_script_url}"
     now = time.time()
+    ttl = _knowledge_cache_ttl(shop_id)
     cached = KNOWLEDGE_CACHE.get(cache_key)
     if cached and cached[0] > now:
         return cached[1]
@@ -59,7 +78,7 @@ async def _get_cached_knowledge(shop_id: str, apps_script_url: str) -> str:
             timeout=6.0
         )
         if fresh_text:
-            KNOWLEDGE_CACHE[cache_key] = (now + CACHE_TTL_SECONDS, fresh_text)
+            KNOWLEDGE_CACHE[cache_key] = (now + ttl, fresh_text)
             return fresh_text
     except Exception as e:
         logger.warning(f"[{shop_id}] Sheets fetch timeout/error: {e}")
@@ -736,18 +755,25 @@ GUARD_MODES = ("off", "warn", "block")
 _MSG_NEED_CONFIRM_CUSTOMER = "ขออภัยค่ะ ระบบยังไม่ได้รับการยืนยันจากคุณ จึงยังไม่มีการบันทึกนัดหมายใด ๆ กรุณาตรวจสอบรายละเอียดการจอง แล้วพิมพ์คำว่า \"ยืนยัน\" อีกครั้งหากต้องการจองจริงค่ะ"
 
 
-def _guard_mode(name: str, default: str) -> str:
-    """Read a guard mode on every call. Unknown values fall back to `default`."""
-    value = (os.getenv(name, default) or default).strip().lower()
-    if value in GUARD_MODES:
-        return value
+def _guard_mode(name: str, default: str, shop_id: str = "") -> str:
+    """Read a guard mode on every call.
+
+    Unknown values fall back to the server-wide value, then to `default`.
+    """
+    for raw in shop_setting(shop_id, name):
+        value = raw.strip().lower()
+        if value in GUARD_MODES:
+            return value
     return default if default in GUARD_MODES else "warn"
 
 
-def _medical_guard_message() -> str:
-    """Customer text for a blocked medical reply. MEDICAL_GUARD_MESSAGE overrides; read on every call."""
-    value = (os.getenv("MEDICAL_GUARD_MESSAGE") or "").strip()
-    return value or _MSG_MEDICAL_GUARD_CUSTOMER
+def _medical_guard_message(shop_id: str = "") -> str:
+    """Customer text for a blocked medical reply. MEDICAL_GUARD_MESSAGE overrides
+    per shop, then server-wide; read on every call."""
+    for raw in shop_setting(shop_id, "MEDICAL_GUARD_MESSAGE"):
+        if raw:
+            return raw
+    return _MSG_MEDICAL_GUARD_CUSTOMER
 
 
 _SHADOW_ACTION_BY_STATE = {
@@ -878,28 +904,29 @@ def _guard_booking_claim_hit(compact: str) -> bool:
     return False
 
 
-def _guard_risky_reply(text: str) -> tuple:
+def _guard_risky_reply(text: str, shop_id: str = "") -> tuple:
     """FB-04 (price) / FB-07 (medical) guard. Output side only, no prompt change.
 
     Returns (text_out, kind, mode). kind == "" means nothing tripped.
-    Modes come from env: off | warn | block. Unknown value falls back to the
-    per-guard default. The booking claim guard defaults to block because a false
-    "already saved" reply sends the customer home without an appointment.
+    Modes come from env per shop: off | warn | block. An unknown shop value
+    falls back to the server-wide value, then to the per-guard default. The
+    booking claim guard defaults to block because a false "already saved" reply
+    sends the customer home without an appointment.
     """
     if not text:
         return text, "", ""
     compact = "".join(text.split()).lower()
-    medical_mode = _guard_mode("MEDICAL_GUARD_MODE", "block")
+    medical_mode = _guard_mode("MEDICAL_GUARD_MODE", "block", shop_id)
     if medical_mode != "off" and _guard_medical_hit(compact):
         if medical_mode == "block":
-            return _medical_guard_message(), GUARD_KIND_MEDICAL, medical_mode
+            return _medical_guard_message(shop_id), GUARD_KIND_MEDICAL, medical_mode
         return text, GUARD_KIND_MEDICAL, medical_mode
-    claim_mode = _guard_mode("BOOKING_CLAIM_GUARD_MODE", "block")
+    claim_mode = _guard_mode("BOOKING_CLAIM_GUARD_MODE", "block", shop_id)
     if claim_mode != "off" and _guard_booking_claim_hit(compact):
         if claim_mode == "block":
             return _MSG_NEED_CONFIRM_CUSTOMER, GUARD_KIND_BOOKING_CLAIM, claim_mode
         return text, GUARD_KIND_BOOKING_CLAIM, claim_mode
-    price_mode = _guard_mode("PRICE_GUARD_MODE", "warn")
+    price_mode = _guard_mode("PRICE_GUARD_MODE", "warn", shop_id)
     if price_mode != "off" and _guard_price_hit(compact):
         if price_mode == "block":
             return _MSG_PRICE_GUARD_CUSTOMER, GUARD_KIND_PRICE, price_mode
@@ -1773,7 +1800,7 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
         return commit_reply, commit_alert, None
 
     if raw_text and not has_booking_action:
-        _guarded_text, _guard_kind, _guard_mode = _guard_risky_reply(raw_text)
+        _guarded_text, _guard_kind, _guard_mode = _guard_risky_reply(raw_text, shop_id)
         if _guard_kind:
             logger.warning(
                 f"[{shop_id}] reply guard tripped kind={_guard_kind} mode={_guard_mode} RAW TAIL={raw_text[-320:]!r}"
