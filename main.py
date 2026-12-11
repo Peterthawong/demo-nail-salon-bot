@@ -21,6 +21,7 @@ from linebot.v3.messaging import (
 from linebot.v3.webhooks import MessageEvent, TextMessageContent
 import db
 import ai_agent
+from shop_env import shop_setting
 from ai_agent import SYSTEM_ERROR_REPLY, BOOKING_SAVE_TIMEOUT
 from sheets_service import save_booking_to_sheets
 from config import discover_shop_ids, get_shop_config, inspect_shop_env
@@ -319,6 +320,86 @@ async def admin_bookings_csv(
     )
 
 
+def _setting_source(shop_id: str, name: str, is_valid) -> str:
+    """Where an effective setting comes from: shop, global, or the code default."""
+    per_shop, global_value = shop_setting(shop_id, name)
+    if per_shop and is_valid(per_shop):
+        return "shop"
+    if global_value and is_valid(global_value):
+        return "global"
+    return "default"
+
+
+def _effective_settings(shop_id: str) -> dict:
+    """The seven TASK_003 settings exactly as the bot will use them for this shop.
+
+    The medical guard message is reported as a length only: /health is public
+    and must never print the customer-facing text that was configured for it.
+    """
+
+    def guard_mode_ok(raw):
+        return raw.strip().lower() in ai_agent.GUARD_MODES
+
+    def positive_int(raw):
+        try:
+            return int(raw) > 0
+        except (TypeError, ValueError):
+            return False
+
+    def non_negative_int(raw):
+        try:
+            return int(raw) >= 0
+        except (TypeError, ValueError):
+            return False
+
+    def text_set(raw):
+        return bool(raw)
+
+    def entry(name, value, is_valid):
+        return {"value": value, "source": _setting_source(shop_id, name, is_valid)}
+
+    settings = {
+        "price_guard_mode": entry(
+            "PRICE_GUARD_MODE",
+            ai_agent._guard_mode("PRICE_GUARD_MODE", "warn", shop_id),
+            guard_mode_ok,
+        ),
+        "medical_guard_mode": entry(
+            "MEDICAL_GUARD_MODE",
+            ai_agent._guard_mode("MEDICAL_GUARD_MODE", "block", shop_id),
+            guard_mode_ok,
+        ),
+        "booking_claim_guard_mode": entry(
+            "BOOKING_CLAIM_GUARD_MODE",
+            ai_agent._guard_mode("BOOKING_CLAIM_GUARD_MODE", "block", shop_id),
+            guard_mode_ok,
+        ),
+        "medical_guard_message": {
+            "chars": len(ai_agent._medical_guard_message(shop_id)),
+            "source": _setting_source(shop_id, "MEDICAL_GUARD_MESSAGE", text_set),
+        },
+        "knowledge_cache_ttl": entry(
+            "KNOWLEDGE_CACHE_TTL",
+            ai_agent._knowledge_cache_ttl(shop_id),
+            non_negative_int,
+        ),
+        "shop_capacity": entry(
+            "SHOP_CAPACITY",
+            db._shop_capacity(shop_id),
+            positive_int,
+        ),
+    }
+    try:
+        with db._connect() as conn:
+            minutes = db._service_minutes(conn, shop_id, "")
+    except Exception:
+        minutes = -1
+    settings["default_service_minutes"] = entry(
+        "DEFAULT_SERVICE_MINUTES", minutes, positive_int
+    )
+    return settings
+
+
 @app.get("/health/{shop_id}")
 async def shop_health(shop_id: str, ping: bool = False):
     info = inspect_shop_env(shop_id)
@@ -352,6 +433,7 @@ async def shop_health(shop_id: str, ping: bool = False):
         "admin_auth": "enabled" if ADMIN_API_KEY else "disabled",
         "configured": False,
     }
+    result["settings"] = _effective_settings(shop_id)
 
     shop_config = None
     try:
