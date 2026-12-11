@@ -54,19 +54,28 @@ uvicorn main:app --reload --port 8000
 | `DEFAULT_ADMIN_IDS` | LINE userId ของแอดมินที่รับแจ้งเตือน คั่นด้วย `,` |
 | `DEFAULT_ENABLE_SHEETS` / `DEFAULT_ENABLE_BOOKING` | เปิด/ปิดการดึงข้อมูลจากชีต และการจองคิว |
 | `GLOBAL_GEMINI_API_KEY`, `DEFAULT_GROQ_API_KEY` | API key ของ AI (ลำดับตาม `AI_PROVIDER_ORDER`) |
-| `SHOP_CAPACITY` | จำนวนคิวที่รับพร้อมกันได้ (Demo = 2) |
+| `SHOP_CAPACITY` | จำนวนคิวที่รับพร้อมกันได้ (Demo = 2) — ตั้งรายร้านได้ เช่น `NAILLY_SHOP_CAPACITY=2` |
 | `DEFAULT_SERVICE_MINUTES` | ระยะเวลาบริการที่ไม่ได้ตั้งไว้ (ค่าเริ่มต้น 60) |
 | `PRICE_GUARD_MODE` | `warn` = บอทบอกราคาได้ · `block` = บอทไม่บอกราคา ให้รอแอดมิน (Demo ใช้ `warn`) |
+| `MEDICAL_GUARD_MODE` | `block` = บอทไม่ตอบเรื่องยา/อาการ (ค่าเริ่มต้น) · `warn` = ตอบแต่แจ้งแอดมิน · `off` = ปิด guard นี้ |
+| `BOOKING_CLAIM_GUARD_MODE` | `block` = กันข้อความที่บอกว่าจองสำเร็จทั้งที่ยังไม่บันทึก (ค่าเริ่มต้น) |
 | `MEDICAL_GUARD_MESSAGE` | ข้อความแทนเมื่อบอทถูกกันเรื่องยา/อาการ (ไม่ตั้ง = ข้อความเดิมที่อ้างถึงคุณหมอ) |
 | `KNOWLEDGE_CACHE_TTL` | วินาทีที่จำข้อมูลชีตไว้ (Demo ใช้ `0` = ดึงใหม่ทุกข้อความ) |
 | `ADMIN_API_KEY` | ต้องตั้งก่อนใช้ endpoint `/admin/...` (ไม่ตั้ง = ปิด) |
 | `APPS_SCRIPT_SECRET` | รหัสลับที่ส่งให้ Apps Script ตรวจ (ต้องตรงกับฝั่งสคริปต์) |
 
+ค่า 7 ตัวที่ตั้งรายร้านได้: `PRICE_GUARD_MODE`, `MEDICAL_GUARD_MODE`, `BOOKING_CLAIM_GUARD_MODE`,
+`MEDICAL_GUARD_MESSAGE`, `KNOWLEDGE_CACHE_TTL`, `SHOP_CAPACITY`, `DEFAULT_SERVICE_MINUTES`
+ใช้ชื่อ `<PREFIX>_<ชื่อเดิม>` เช่นร้าน `nailly` ตั้ง `NAILLY_SHOP_CAPACITY=2`
+— ไม่ตั้งเป็นรายร้าน = ใช้ค่ารวมชื่อเดิม · ไม่ตั้งทั้งคู่ = ค่าเริ่มต้นในโค้ด
+· ชื่อรวม `DEFAULT_SERVICE_MINUTES` เป็นค่ารวมเสมอ ไม่ใช่ค่าของร้าน `default`
+(ถ้าจะตั้งให้ร้าน `default` เอง ใช้ `DEFAULT_DEFAULT_SERVICE_MINUTES`)
+
 **ห้าม commit ไฟล์ `.env`** (`.gitignore` กันไว้แล้ว) และห้ามใช้ token, ชีต หรือ Apps Script ของร้านอื่น
 
 ## เชื่อม LINE OA
 
-1. สร้าง LINE OA ใหม่ชื่อ `Nailly Studio (Demo)` แล้วเปิด Messaging API
+1. สร้าง LINE OA ใหม่ชื่อ `Nailly Studio` แล้วเปิด Messaging API
 2. นำ Channel access token และ Channel secret มาใส่ `.env`
 3. ตั้ง Webhook URL เป็น `https://<โดเมนของเซิร์ฟเวอร์>/bot/default/webhook` แล้วเปิด Use webhook
 4. ปิด Auto-reply message ของ LINE OA ไม่ให้ตอบซ้อนกับบอท
@@ -108,7 +117,8 @@ Get-ChildItem test_*.py | ForEach-Object { Write-Host "== $($_.Name)"; python $_
 
 - [ ] `GET /health/default` ไม่มีค่า MISSING ที่จำเป็น
 - [ ] ถามเวลาเปิด → ตอบตรงกับชีต
-- [ ] ถามราคาเจลมือ → ตอบเป็นตัวเลขบาท (ถ้าบอทให้รอแอดมิน = `PRICE_GUARD_MODE` เป็น `block`)
+- [ ] ถามราคาเจลมือ → ตอบเป็นตัวเลขบาท (ถ้าบอทให้รอแอดมิน = `PRICE_GUARD_MODE` หรือ
+      `<PREFIX>_PRICE_GUARD_MODE` ของร้านนั้นเป็น `block`)
 - [ ] ถามเรื่องที่ไม่มีในข้อมูล → บอทส่งต่อแอดมิน
 - [ ] จองคิว 1 ครั้ง → มีแถวใหม่ในชีต และแอดมินได้แจ้งเตือน
 - [ ] ยกเลิกคิวที่จองไว้ → ชีตแสดงว่ายกเลิก
