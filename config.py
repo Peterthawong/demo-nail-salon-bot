@@ -130,7 +130,7 @@ def get_shop_config(shop_id: str) -> dict:
 
     # 3. สำรองด่านที่ 2: Gemini
     ai_api_key = _first_env(f"{prefix}_GEMINI_API_KEY", "GLOBAL_GEMINI_API_KEY")
-    models_raw = os.getenv("GEMINI_MODELS", "gemini-2.5-flash-lite,gemini-2.5-flash")
+    models_raw = os.getenv("GEMINI_MODELS", "gemini-3.5-flash-lite")
     models_list = [m.strip() for m in models_raw.split(",") if m.strip()]
 
     return {
