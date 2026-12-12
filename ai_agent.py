@@ -1006,14 +1006,15 @@ def _guard_booking_claim_hit(compact: str) -> bool:
     return False
 
 
-def _guard_risky_reply(text: str, shop_id: str = "") -> tuple:
+def _guard_risky_reply(text: str, shop_id: str = "", claim_backed: bool = False) -> tuple:
     """FB-04 (price) / FB-07 (medical) guard. Output side only, no prompt change.
 
     Returns (text_out, kind, mode). kind == "" means nothing tripped.
     Modes come from env per shop: off | warn | block. An unknown shop value
     falls back to the server-wide value, then to the per-guard default. The
     booking claim guard defaults to block because a false "already saved" reply
-    sends the customer home without an appointment.
+    sends the customer home without an appointment. claim_backed skips only that
+    guard, for a customer whose saved booking makes the claim true.
     """
     if not text:
         return text, "", ""
@@ -1024,7 +1025,7 @@ def _guard_risky_reply(text: str, shop_id: str = "") -> tuple:
             return _medical_guard_message(shop_id), GUARD_KIND_MEDICAL, medical_mode
         return text, GUARD_KIND_MEDICAL, medical_mode
     claim_mode = _guard_mode("BOOKING_CLAIM_GUARD_MODE", "block", shop_id)
-    if claim_mode != "off" and _guard_booking_claim_hit(compact):
+    if claim_mode != "off" and not claim_backed and _guard_booking_claim_hit(compact):
         if claim_mode == "block":
             return _MSG_NEED_CONFIRM_CUSTOMER, GUARD_KIND_BOOKING_CLAIM, claim_mode
         return text, GUARD_KIND_BOOKING_CLAIM, claim_mode
@@ -2080,6 +2081,37 @@ async def _save_turn_history(session_key: tuple, history: list, user_text: str, 
     await _state_set(CHAT_HISTORIES, session_key, new_history[-8:])
 
 
+async def _record_commit_turn(shop_id: str, session_key: tuple, user_text: str, reply_text: str) -> None:
+    """Save the turn of a booking or cancel that just ran, with the reply sent.
+
+    Without it the AI only sees the recap or the cancel question and tells the
+    customer nothing was saved. A history failure never fails the booking.
+    """
+    try:
+        history = await _state_get(CHAT_HISTORIES, session_key, []) or []
+        model_text = re.sub(
+            r"\[(?:BOOKING_CONFIRM|CANCEL_BOOKING)\]", "", _strip_draft_tag(reply_text), flags=re.IGNORECASE
+        )
+        await _save_turn_history(session_key, history, user_text, model_text)
+    except Exception as e:
+        logger.warning(f"[{shop_id}] commit turn history save failed: {e!r}")
+
+
+async def _has_saved_booking_without_draft(shop_id: str, session_key: tuple, user_id: str) -> bool:
+    """True when an "already saved" reply can be trusted for this customer.
+
+    A draft waiting for confirmation means the claim may be about that draft,
+    so it does not count. A read failure returns False and the guard stays on.
+    """
+    try:
+        if await asyncio.to_thread(_get_active_draft, session_key):
+            return False
+        return await asyncio.to_thread(db.get_upcoming_booking, shop_id, user_id) is not None
+    except Exception as e:
+        logger.warning(f"[{shop_id}] upcoming booking check failed: {e!r}")
+        return False
+
+
 async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[str, str | None, str | None]:
     t0 = time.time()
     shop_id = config["shop_id"]
@@ -2103,6 +2135,7 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
             elif _looks_like_confirm(clean_msg):
                 await _state_pop(PENDING_CANCELS, session_key, None)
                 reply_text, cancel_alert = await _cancel_booking(config, session_key, user_id)
+                await _record_commit_turn(shop_id, session_key, bounded_msg, reply_text)
                 logger.info(f"[{shop_id}] Fast-path cancel handled in {time.time() - t0:.2f}s")
                 return reply_text, cancel_alert, None
             elif _normalize_thai(clean_msg) in _CANCEL_DECLINE_EXACT:
@@ -2117,11 +2150,20 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
     if config.get("enable_booking") and (config.get("apps_script_url") or _booking_sink() == "db"):
         if _looks_like_confirm(clean_msg) and await asyncio.to_thread(_ensure_draft, session_key):
             reply_text, booking_alert_to_admin = await _commit_booking(config, session_key, user_id)
+            await _record_commit_turn(shop_id, session_key, bounded_msg, reply_text)
             logger.info(f"[{shop_id}] Fast-path booking handled in {time.time() - t0:.2f}s")
             return reply_text, booking_alert_to_admin, None
 
     # 1. ดึงข้อมูลความรู้ของร้านจาก RAM Cache
     if config.get("enable_booking") and await asyncio.to_thread(_explicit_confirm_without_draft, clean_msg, session_key):
+        # A second tap on the confirm button: the latest reply is the fixed
+        # success text of _commit_booking, so the booking is already saved.
+        saved_head = _MSG_OK_CUSTOMER.split("%(")[0]
+        if _looks_like_confirm(clean_msg) and (
+            await asyncio.to_thread(_last_model_text, session_key)
+        ).startswith(saved_head):
+            logger.info(f"[{shop_id}] repeated confirm after a saved booking")
+            return _MSG_ALREADY_BOOKED, None, None
         logger.error(f"[{shop_id}] confirm without draft and none recoverable")
         return _MSG_NO_DRAFT, None, None
 
@@ -2381,13 +2423,18 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
         logger.warning(f"[{shop_id}] relative day corrected count={len(day_fixes)}")
 
     if confirm_requested:
-        await _save_turn_history(session_key, raw_history, bounded_msg, raw_text or "[BOOKING_CONFIRM]")
         commit_reply, commit_alert = await _commit_booking(config, session_key, user_id)
+        await _record_commit_turn(shop_id, session_key, bounded_msg, commit_reply)
         logger.info(f"[{shop_id}] AI-path booking commit in {time.time() - t0:.2f}s")
         return commit_reply, commit_alert, None
 
     if raw_text and not has_booking_action:
         _guarded_text, _guard_kind, _guard_mode = _guard_risky_reply(raw_text, shop_id)
+        if _guard_kind == GUARD_KIND_BOOKING_CLAIM and await _has_saved_booking_without_draft(
+            shop_id, session_key, user_id
+        ):
+            logger.info(f"[{shop_id}] booking claim allowed: customer has a saved booking")
+            _guarded_text, _guard_kind, _guard_mode = _guard_risky_reply(raw_text, shop_id, claim_backed=True)
         if _guard_kind:
             logger.warning(
                 f"[{shop_id}] reply guard tripped kind={_guard_kind} mode={_guard_mode}"
