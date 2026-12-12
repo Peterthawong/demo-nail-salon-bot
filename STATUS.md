@@ -1,47 +1,49 @@
 # STATUS — Next Brain / Demo Nailly Studio
 
-อัปเดตล่าสุด: 10 ธ.ค. 2026 (หลังทดสอบ Demo บน LINE จริง) · ดูสถานะ git จริงด้วย `git log --oneline -5` และ `git status -sb`
+อัปเดตล่าสุด: 12 ธ.ค. 2026 (หลังตรวจงาน production readiness + ทดสอบบน LINE) · ดูสถานะ git จริงด้วย `git log --oneline -5` และ `git status -sb`
 
 ## เป้าหมายตอนนี้
 **ระดับ 1 — Demo ใช้ถ่ายคลิปและให้ลูกค้าลองได้** แล้วออกไปหาลูกค้า
 (ระดับ 2 = พร้อมรับลูกค้าจริงหลายร้าน · ระดับ 3 = LIFF / Dashboard ทำเมื่อลูกค้าต้องการ)
 
 ## กำลังทำ / ทำต่อทันที
-งานโค้ดไม่มีค้าง · Demo deploy แล้วและตอบบน LINE ได้ (10 ธ.ค.) — งานถัดไปคือถ่ายคลิป
+Demo บน LINE ผ่านการทดสอบหลังงาน production readiness (12 ธ.ค.) — **งานถัดไปคือถ่ายคลิป** · งานโค้ดถัดไป: TASK_006
 
 | # | งาน | ใคร | สถานะ |
 | --- | --- | --- | --- |
-| 1 | สร้าง Google Sheet **ใหม่** (ไม่ใช้สำเนาของคลินิกทันตกรรม) ตาม `apps_script/README.md`: วาง `Code.gs` → รัน `setupSheets` → import CSV 3 ไฟล์ → ตั้ง `APPS_SCRIPT_SECRET` → deploy Web app → ได้ URL | Human | **เสร็จ 10 ธ.ค.** · ชีต `Nailly Studio — Demo` · Gemini ช่วยพาทำ |
-| 2 | Render: Web Service ใหม่ แบบ **Free** จาก repo นี้ · env ตาม `demo-data/env_demo_nailly.txt` ครบทุกบรรทัด — **ต้องมี** `DEFAULT_GROQ_API_KEY` (AI หลัก — สร้าง key ใหม่ `nailly-demo` ในบัญชี Groq เดิม) · `GLOBAL_GEMINI_API_KEY` + `GEMINI_MODELS=gemini-3.5-flash-lite` · `MEDICAL_GUARD_MESSAGE` (คัดลอกข้อความจากไฟล์) · `DEFAULT_APPS_SCRIPT_URL` + `APPS_SCRIPT_SECRET` (จากข้อ 1) | Human | **เสร็จ 10 ธ.ค.** · service `nailly-demo` · env 15 ตัว (ไม่มี OpenAI) · `/health/default` ผ่าน: booking true, groq+gemini SET, sheets ping ok |
-| 3 | LINE: ใส่ Webhook `https://<service>.onrender.com/bot/default/webhook` → Verify → Use webhook · ตั้งข้อความสถานะ/ต้อนรับว่าเป็นร้านตัวอย่าง · ปิด auto-reply | Human | **เสร็จ 10 ธ.ค.** (บอทไม่ตอบจนตั้ง webhook + Use webhook) · ข้อความต้อนรับ/สถานะว่าเป็นร้านตัวอย่าง: ยังไม่ยืนยัน |
-| 4 | ทดสอบตามเช็กลิสต์ใน README แล้วถ่ายคลิป TikTok 1–5 (ดูข้อจำกัด Render Free ในข้อเท็จจริงของระบบก่อนอัด) | Human | ทดสอบบน LINE **ผ่าน 10/10** (10 ธ.ค.) · คลิปยังไม่ถ่าย · ก่อนอัด: ซ่อนคอลัมน์ J (user_id) ในแท็บ คิว |
+| 1 | Merge PR branch `fix-cancelled-strike` (กฎขีดฆ่าแถวที่ยกเลิกใน `setupSheets` + เทสต์ + README) | Human | push แล้ว 12 ธ.ค. · **ยังไม่ merge** · Claude รัน `node apps_script/test_code.js` ผ่าน |
+| 2 | Render `nailly-demo`: ลบ `AI_PROVIDER_ORDER` ที่เพิ่มไว้ทดสอบ Gemini (ไม่ตั้ง = `groq,gemini`) | Human | ยังไม่ยืนยันว่าลบแล้ว |
+| 3 | ชีต Demo: ลบแถวทดสอบที่อาจเป็นเบอร์จริง (`0931366449`, ชื่อ หญิง) · ยืนยันว่า `Code.gs` ใน Google เป็นตัวเดียวกับ `fix-cancelled-strike` (แถวยกเลิกขีดเองแล้ว 12 ธ.ค. แต่ยังไม่ยืนยันว่ามาจาก `setupSheets` ตัวใหม่หรือตั้งกฎด้วยมือ) | Human | ค้าง |
+| 4 | ถ่ายคลิป TikTok 1–5 — ก่อนอัด: ปล่อย service หลับ 15 นาที หรือใช้บัญชี LINE อื่น (บอทจำชื่อลูกค้าจากการทดสอบ) · ซ่อนคอลัมน์ J · ปลุกด้วย `/health/default` · จองและยกเลิกให้จบตอน service ยังตื่น · คลิปยกเลิกมีขั้น "ยืนยัน" เพิ่ม | Human | ยังไม่ถ่าย |
 
 ## Backlog (เรียงตามลำดับ)
 | Task | งาน | เหตุผล / เงื่อนไข |
 | --- | --- | --- |
-| (ด่วน · Human) | Revoke OpenAI key ที่เคยใส่ใน Render ของ Demo (`DEFAULT_OPENAI_API_KEY`) แล้วออก key ใหม่ — ค่าโผล่ในภาพหน้าจอที่ส่งในแชต 10 ธ.ค. · ถ้าเป็น key คลินิก ให้เปลี่ยนที่ service คลินิกด้วย | ลบออกจาก Render Demo แล้ว แต่ key ยังใช้งานได้จนกว่าจะ revoke |
-| (ระดับ 1) | ตั้ง `DEFAULT_ADMIN_IDS` = LINE userId ของ Human Lead **ใต้ Provider Next Brain** | ตอนนี้ว่าง ⇒ ส่งต่อแอดมิน/แจ้งจอง/แจ้งยกเลิก ไม่มีใครได้รับ · ไม่จำเป็นสำหรับคลิป แต่ต้องมีก่อนให้คนนอกทดลอง |
-| (ยังไม่พิสูจน์) | ข้อความ `MEDICAL_GUARD_MESSAGE` ยังไม่เคยเห็นในแชตจริง — ข้อ 10 AI ปฏิเสธเองก่อน guard ทำงาน (ผลถูก แต่ไม่ใช่ข้อความที่ตั้งไว้) | ไม่ต้องแก้ · ถ้าจะพิสูจน์ ดู log หา guard medical ตอนมีคนถามเรื่องยา |
-| (สังเกตจากทดสอบ) | บอทใช้ "ฉัน" ในคำตอบข้อ 10 · ขอ "เวลาแน่นอน" ทั้งที่ลูกค้าบอก "บ่ายสอง" แล้ว | ไม่กระทบระดับ 1 · ถ้าจะแก้ ลองที่ข้อมูลร้าน/FAQ ก่อน (สัญญาข้อ 5) ห้ามแตะ prompt ใน core โดยไม่ขอ |
-| TASK_005 | แก้ช่องโหว่ที่ TASK_002 สแกนเจอ: `aiohttp` (มากับ `line-bot-sdk`) · `starlette` (มากับ `fastapi`) · `python-dotenv` — ตารางใน HANDOFF §30 | ทำก่อน TASK_004 — ระบบคลินิกที่รันจริงใช้ dependency ชุดเดียวกัน และทั้งสองตัวอยู่บนเส้นทาง webhook ที่เปิดสู่อินเทอร์เน็ต · ต้อง bump `line-bot-sdk`/`fastapi` ⇒ ต้องเช็ก API เหมือน TASK_002 |
-| TASK_003 | ย้ายค่ารวมทั้งเซิร์ฟเวอร์ให้ตั้งรายร้านได้: `PRICE_GUARD_MODE`, `MEDICAL_GUARD_MODE`, `MEDICAL_GUARD_MESSAGE`, `SHOP_CAPACITY`, `DEFAULT_SERVICE_MINUTES`, `KNOWLEDGE_CACHE_TTL` | ทำก่อนมีลูกค้ารายแรก — ให้ 1 เซิร์ฟเวอร์รับหลายร้านได้ · `_guard_risky_reply` ยังไม่รู้ว่าเป็นร้านไหน ต้องส่ง shop เข้าไป · พิจารณารวม "เวลาบริการรายร้านจาก env/ชีต" (ดูแถวถัดไป) |
-| (ผูกกับ 003) | เวลาบริการอ่านจาก env หรือคอลัมน์ชีต แทน SQLite อย่างเดียว | ไม่จำเป็นสำหรับระดับ 1 (ยอมรับข้อจำกัด Render Free แล้ว) · จำเป็นเมื่อร้านจริงอยู่บนเซิร์ฟเวอร์ที่ไม่มี Shell หรือดิสก์ถาวร · แตะ `db.py` = core ⇒ ต้องขออนุญาต |
-| TASK_004 | นำงาน 001–003 + 005 ไปใช้กับ `ai-chatbot-template` (ระบบคลินิกที่รันจริง) | ทำหลัง 003 และ 005 · ระวัง: service คลินิกรัน 2 OA · **ก่อนเริ่ม:** เช็ก log Render คลินิกหา `Gemini fallback ... failed` (Google ปิด `gemini-2.5-*` สำหรับผู้ใช้ใหม่ — key คลินิกอาจโดนหรือไม่ก็ได้) · ตั้ง `GEMINI_MODELS` ของคลินิกด้วย |
-| (core เล็ก) | ค่า default ของ `GEMINI_MODELS` ใน `config.py:133` ยังเป็น `gemini-2.5-*` ⇒ ถ้าลืมตั้ง env จะได้ 404 เงียบ ๆ | แตะ core ⇒ ต้องขออนุญาต · รวมกับ TASK_003 หรือ 004 ได้ |
-| (เครื่องมือ) | DeepSeek harness: sandbox เขียน `.git` ไม่ได้และต่อเน็ตไม่ได้ (pip ค้าง) ⇒ ทุก task ต้องกดอนุญาตสิทธิ์เต็ม 5–7 ครั้ง | แก้ที่การตั้งค่า harness ก่อน task ถัดไป ไม่อย่างนั้นงานช้าและเสี่ยงกดอนุญาตพลาด |
-| (ระดับ 2) | เลือกฐานข้อมูลสำหรับหลายร้าน: SQLite + Render เสียเงินพร้อมดิสก์ถาวร (แบบคลินิก) vs PostgreSQL แบบเสียเงิน | ตัดสินใจพร้อม TASK_003 เขียนเหตุผลเป็นเอกสารก่อน · ถ้าเลือก Postgres ต้องทำที่ template ก่อน (ดู "การตัดสินใจ") |
+| TASK_006 | ตามเก็บงาน production readiness (commit ที่ push เข้า main ตรง 12 ธ.ค. ไม่มีสเปก): **1)** README + HANDOFF บันทึก env ใหม่ `MESSAGE_COALESCE_SEC`, `RESYNC_INTERVAL_SEC`, `PRUNE_INTERVAL_SEC`, `PENDING_DRAFT_TTL_MINUTES`, `MAX_USER_MSG_CHARS`, `MAX_HISTORY_CHARS`, `GROQ_MODELS`, `AI_BOOKING_TOOL`, `SHOP_OPEN_TIME`/`SHOP_CLOSE_TIME`, `{PREFIX}_APPS_SCRIPT_SECRET`, `{PREFIX}_ADMIN_API_KEY` · **2)** README ข้อ health: ต้องส่ง `X-Admin-Key` ถึงเห็นรายละเอียด · **3)** smoke test เส้นทางเครื่องมือจองคิวของ Gemini (`enable_booking_tool=True`) · **4)** ตัดสินใจเรื่องเอา `PRAGMA journal_mode=WAL` ออกจาก `db.py` (ไม่มีเหตุผลบันทึก) · **5)** `.env.example` คอมเมนต์ค่ารายร้านวางผิดที่ (อยู่เหนือ `MEDICAL_GUARD_MESSAGE` ซึ่งเป็นค่ารวม) | ไม่บล็อกคลิป · ให้ Claude Code ทำตามวงจรปกติ (สเปก → ส่วน A → อนุมัติ → branch → PR) |
+| (Human) | ตั้ง `ADMIN_API_KEY` (สุ่มใหม่) บน Render Demo เพื่อดู `/health/default?ping=true` แบบเต็ม — คำสั่ง: `$k = Read-Host -Prompt "ADMIN_API_KEY"` แล้ว `Invoke-RestMethod -Uri "https://nailly-demo.onrender.com/health/default?ping=true" -Headers @{ "X-Admin-Key" = $k }` | ไม่ตั้ง = health แสดงแค่ `{"status":"ok"}` (ปลุก service ได้ แต่เช็กค่าตั้งไม่ได้) |
+| (Human · คลินิก) | OpenAI key ที่ revoke 12 ธ.ค. — ถ้าเป็นตัวเดียวกับของ service คลินิก: ใส่ key ใหม่ หรือเอา `openai` ออกจาก `AI_PROVIDER_ORDER` ของคลินิก | ไม่อย่างนั้นทุกข้อความลอง OpenAI ก่อนแล้วค่อยพัก 15 นาที |
+| (ระดับ 1) | ตั้ง `DEFAULT_ADMIN_IDS` = LINE userId ของ Human Lead **ใต้ Provider Next Brain** (พิมพ์ `/myid` ใน OA) | ตอนนี้ว่าง ⇒ แจ้งจอง/ยกเลิก/ส่งต่อแอดมิน/ลูกค้าส่งรูป ไม่มีใครได้รับ · ต้องมีก่อนให้คนนอกทดลอง |
+| (ยังไม่พิสูจน์) | Gemini ส่งเครื่องมือจองคิว (`AI_BOOKING_TOOL` เปิดเป็นค่าเริ่มต้น) — ทดสอบ 12 ธ.ค. จองผ่าน แต่ยังไม่เห็นใน log ว่าคำตอบมาจาก Gemini (`Gemini fallback ... responded` / `propose_booking tool call received`) | ถ้าพัง จะพังเงียบตอน Groq ล่ม · ปิดด้วย smoke test ใน TASK_006 |
+| (ยังไม่พิสูจน์) | ข้อความ `MEDICAL_GUARD_MESSAGE` ยังไม่เคยเห็นในแชตจริง — AI ปฏิเสธเองก่อน guard ทำงาน (ผลถูก) | ไม่ต้องแก้ · ถ้าจะพิสูจน์ ดู log หา guard medical |
+| (สังเกตจากทดสอบ) | ข้อความกำกวม/พิมพ์ผิด ("จิงคิว ต่ะ") → AI ใส่แท็กยกเลิก ตอบ "ไม่พบนัด" — ควรถามกลับ · ข้อความแรกตอนจองขอให้ระบุปี พ.ศ. (ทางการไป) · AI พิมพ์ตกหล่น ("วันสัป") · ใช้ "ฉัน" · ขอเวลาแน่นอนทั้งที่บอก "บ่ายสอง" | ไม่กระทบระดับ 1 (ขั้นยืนยันก่อนยกเลิกกันความเสียหายไว้แล้ว) · ลองแก้ที่ข้อมูลร้าน/FAQ ก่อน (สัญญาข้อ 5) · แตะ prompt ต้องขอ |
+| TASK_007 (เสนอ) | เพิ่ม Claude API เป็นผู้ให้บริการ AI ลำดับ 3 (`groq,gemini,claude`) — Human Lead มีเครดิตเหลือ | ยังไม่ตัดสินใจ · แตะ core (`ai_agent.py`, `config.py`) · เสียเงินต่อข้อความ ⇒ ใช้เป็นสำรองเท่านั้น · ห้ามวาง key จนโค้ดรองรับ |
+| TASK_005 | แก้ช่องโหว่ที่ TASK_002 สแกนเจอ: `aiohttp` (มากับ `line-bot-sdk`) · `starlette` (มากับ `fastapi`) · `python-dotenv` — ตารางใน HANDOFF §30 | ทำก่อน TASK_004 — ระบบคลินิกใช้ dependency ชุดเดียวกัน และอยู่บนเส้นทาง webhook · ต้อง bump `line-bot-sdk`/`fastapi` ⇒ เช็ก API เหมือน TASK_002 · smoke test ด้วย key จริงก่อน merge |
+| TASK_004 | นำงาน 001–003 + 005 (+ production readiness ถ้าผ่าน TASK_006) ไปใช้กับ `ai-chatbot-template` (ระบบคลินิกที่รันจริง) | ทำหลัง 005 · ระวัง: service คลินิกรัน 2 OA · **ก่อนเริ่ม:** เช็ก log Render คลินิกหา `Gemini fallback ... failed` · ตั้ง `GEMINI_MODELS` ของคลินิก · ต้องรู้แท็บ/คอลัมน์ชีตคลินิก (ดูคำถามเปิด) |
+| (ระดับ 2) | เวลาบริการอ่านจาก env หรือคอลัมน์ชีต แทน SQLite อย่างเดียว | ตัดออกจาก TASK_003 (11 ธ.ค.) · จำเป็นเมื่อร้านจริงอยู่บนเซิร์ฟเวอร์ที่ไม่มี Shell หรือดิสก์ถาวร · เปลี่ยนสัญญากับ Apps Script |
+| (ระดับ 2) | เลือกฐานข้อมูลสำหรับหลายร้าน: SQLite + Render เสียเงินพร้อมดิสก์ถาวร (แบบคลินิก) vs PostgreSQL แบบเสียเงิน | แยกออกจาก TASK_003 แล้ว (11 ธ.ค.) · ตัดสินใจตอนเข้าระดับ 2 เขียนเหตุผลเป็นเอกสารก่อน · ถ้าเลือก Postgres ต้องทำที่ template ก่อน |
 | (รอลูกค้า) | เลือกช่างรายคน | ร้านตัดผม (lead จาก Facebook) อาจต้องการ |
 | (รอลูกค้า) | หน้าจองคิว LIFF · Dashboard เจ้าของร้าน | เส้นทางเว็บขั้นสูง |
-| (เล็ก) | README ข้อ "เชื่อม LINE OA" ยังเขียนชื่อ `Nailly Studio (Demo)` → ชื่อจริงคือ `Nailly Studio` | แก้พร้อม task ถัดไปที่แตะ README |
-| (เล็ก) | docstring ของ `smoke_gemini.py` ยังมีตัวอย่างพิมพ์ key ลงคำสั่งตรง ๆ (ค้างใน history ของ PowerShell) → ใช้ `Read-Host` ตาม HANDOFF §31 | แก้พร้อม task ถัดไปที่แตะไฟล์นั้น |
-| (เล็ก) | `.env.example` ยังไม่มีบรรทัด `MEDICAL_GUARD_MESSAGE` (มีใน `env_demo_nailly.txt` แล้ว) | แก้พร้อม task ถัดไปที่แตะ `.env.example` |
 
 ## เสร็จแล้ว
-- **Deploy Demo (10 ธ.ค.)** — ชีตใหม่ + Apps Script บน Google จริง · Render Free `nailly-demo` · LINE webhook · ทดสอบบน LINE: FAQ/ราคา (590 · 1,290 — price guard ไม่บล็อก)/ที่จอด ✓ · จอง → แถวขึ้นในแท็บ คิว พร้อม booking_uid ✓ · ยกเลิก → สถานะเป็น "ยกเลิกแล้ว" แถวไม่หาย ✓ · ถามบริการที่ไม่มี (ต่อขนตา) ไม่เดาราคา ✓ · ถามเรื่องยา ไม่แนะนำยา ✓
-- **Apps Script + ชีตใหม่ของ Demo** (`apps_script/`) — Claude เขียนตามสัญญา HANDOFF §28 · เทสต์จำลอง `node apps_script/test_code.js` ผ่าน · ทดสอบกับ `sheets_service.py` ตัวจริงผ่านเซิร์ฟเวอร์จำลองที่ตอบ 302 แล้ว · **ยังไม่ได้ทดสอบกับ Google จริง**
-- **TASK_002** google-genai 0.3.0 (yanked) → 3.8.0 · merge แล้ว (PR #2) · ไม่ต้องแก้ `ai_agent.py` · Claude รันเทสต์ซ้ำบน Python 3.11 และ 3.13 ผ่านทุกไฟล์ · `smoke_gemini.py` PASS ด้วย `gemini-3.5-flash-lite` บนเครื่อง Human Lead
-- **HANDOFF_DEV.md ฉบับ Demo** (PR #3) — หัวไฟล์/§0 เป็นของ Demo · ผลของ Render Free · §31 ผล smoke · `.env.example` และ `env_demo_nailly.txt` เพิ่ม Groq / Gemini / `MEDICAL_GUARD_MESSAGE`
-- **TASK_001** ข้อความ medical guard ตั้งผ่าน `MEDICAL_GUARD_MESSAGE` ได้ (merge แล้ว PR #1)
+- **ทดสอบบน LINE หลังงาน production readiness (12 ธ.ค.)** — ถามราคา (1,290 · ไม่แต่งโปรโมชัน) ✓ · "วันมะรืน 11 โมง" คำนวณวันถูก ✓ · จอง → สรุป → "ยืนยัน" → แถวขึ้นชีต ✓ · ยกเลิก 2 ขั้น (แสดงคิว → "ยืนยัน") → ชีต "ยกเลิกแล้ว" ✓ · Apps Script ตัวเดิมใช้กับโค้ดใหม่ได้ · แถวยกเลิกขีดฆ่าเป็นสีเทา ✓ · ข้อ Gemini: ยังไม่พิสูจน์ (ดู Backlog)
+- **ตรวจงาน production readiness (12 ธ.ค.)** — push เข้า main ตรง ไม่มีสเปก (ขัด WORKFLOW) · Claude ตรวจย้อนหลัง: เทสต์ครบทุกไฟล์ผ่านบน Python 3.11 · `node apps_script/test_code.js` ผ่าน · ไม่เจอบั๊กที่ต้อง revert · สิ่งที่ต้องตามเก็บอยู่ใน TASK_006
+- **CLAUDE.md** (12 ธ.ค.) — กติกาให้ Claude Code: ห้าม push main/merge · ไม่มีสเปก = ไม่แก้โค้ด · ห้ามแก้ prompt/`Code.gs` ถ้าสเปกไม่สั่ง · ส่วน A แล้วหยุด · รายงานลง `reports/TASK_XXX.md`
+- **Revoke OpenAI key** ที่หลุดในภาพหน้าจอ 10 ธ.ค. (12 ธ.ค.)
+- **TASK_003** ตั้งค่ารายร้านได้ 7 ค่า + ค่ารวมเป็นสำรอง · helper `shop_env.py` (ไม่โหลด `.env`) · `GEMINI_MODELS` default เป็น 3.5 · health แสดงค่าที่ใช้จริง · README แก้ชื่อ OA · merge แล้ว (PR #6) · Claude รันเทสต์ซ้ำบน 3.11 และ 3.13 + ทดสอบว่าเทสต์ไม่ขึ้นกับ `.env` ของเครื่อง · ยังไม่ได้เห็นค่า `settings` บน Render จริง (health ต้องใช้ admin key แล้ว)
+- **Deploy Demo (10 ธ.ค.)** — ชีตใหม่ + Apps Script บน Google จริง · Render Free `nailly-demo` · LINE webhook · ทดสอบบน LINE ผ่าน 10/10
+- **Apps Script + ชีตใหม่ของ Demo** (`apps_script/`) — ทดสอบกับ Google จริงแล้ว (10 และ 12 ธ.ค.)
+- **TASK_002** google-genai 0.3.0 (yanked) → 3.8.0 · merge แล้ว (PR #2) · `smoke_gemini.py` PASS ด้วย `gemini-3.5-flash-lite` บนเครื่อง Human Lead
+- **HANDOFF_DEV.md ฉบับ Demo** (PR #3) · **TASK_001** ข้อความ medical guard ตั้งผ่าน env ได้ (PR #1)
 - repo `demo-nail-salon-bot` (Private) สร้างจาก template · README · PROJECT_CONTRACT ฉบับ Demo · WORKFLOW + STATUS + สเปก task + ชุดข้อมูล Demo
 - LINE OA `Nailly Studio` + Messaging API ใต้ Provider **Next Brain**
 - เว็บ nextbrainth.com ปรับตำแหน่ง + หน้าเกี่ยวกับเรา + privacy.html + og-image (repo `nextbrainth-web`)
@@ -50,20 +52,23 @@
 ## ข้อเท็จจริงของระบบ (อย่าเดา ให้ดูที่นี่)
 | เรื่อง | ค่า |
 | --- | --- |
-| Repo ต้นฉบับ (คลินิกทันตกรรม, รันจริง) | `Peterthawong/ai-chatbot-template` · Render แบบเสียเงิน · รัน 2 OA: Demo คลินิก + OA Next Brain (รับลูกค้า) · Provider `Thunder-Dev` · Demo ร้านเล็บใช้ต้นแบบนี้ ⇒ โค้ดหลักไม่มีคำเรื่องฟันแล้ว (เช็ก 8 ธ.ค.) เหลือแค่ข้อความ medical guard เดิมที่พูดถึง "คุณหมอ" (แทนด้วย `MEDICAL_GUARD_MESSAGE`) |
-| ชื่อช่องที่ส่งให้ Apps Script | `sheets_service.py` ส่งชื่อลูกค้าในช่อง `patient_name` (ชื่อจากต้นแบบทันตกรรม) — **ห้ามเปลี่ยน** ไม่อย่างนั้นต้องแก้ Apps Script ให้ตรงกัน ไม่งั้นบันทึกคิวลงชีตพัง · `actor_type 'patient'` ใน `db.py` ใช้ภายใน ไม่มีใครเห็น |
+| Repo ต้นฉบับ (คลินิกทันตกรรม, รันจริง) | `Peterthawong/ai-chatbot-template` · Render แบบเสียเงิน · รัน 2 OA: Demo คลินิก + OA Next Brain (รับลูกค้า) · Provider `Thunder-Dev` · ยังไม่มีงาน 003 / production readiness |
+| ชื่อช่องที่ส่งให้ Apps Script | `sheets_service.py` ส่งชื่อลูกค้าในช่อง `patient_name` — **ห้ามเปลี่ยน** ไม่อย่างนั้นต้องแก้ Apps Script ให้ตรงกัน · `actor_type 'patient'` ใน `db.py` ใช้ภายใน |
 | Repo Demo ร้านเล็บ | `Peterthawong/demo-nail-salon-bot` · Render **Free** service `nailly-demo` · `https://nailly-demo.onrender.com` · prefix env `DEFAULT_` · webhook `/bot/default/webhook` |
-| env บน Render Demo | ใส่จาก `demo-data/env_demo_nailly.txt` เท่านั้น — **อย่าวาง `.env.example` หรือ `.env` ทั้งไฟล์** (10 ธ.ค. วางแล้วได้ key ซ้ำ, `ENABLE_BOOKING=false`, `KNOWLEDGE_CACHE_TTL=60`, OpenAI key ติดมา) · เช็กผลที่ `/health/default?ping=true` |
-| แท็บ คิว | ยกเลิก = เปลี่ยนคอลัมน์ สถานะ เป็น "ยกเลิกแล้ว" ไม่ขีดฆ่า (ตามสัญญา) · อยากให้ขีดในคลิป ⇒ Conditional formatting `=$H2="ยกเลิกแล้ว"` ช่วง `A2:J` ไม่ต้องแก้สคริปต์ · คอลัมน์ J = LINE userId จริงของคนที่ทัก ⇒ ซ่อนก่อนอัดคลิป (สัญญาข้อ 8) |
-| Render Free | หลับหลังไม่มีคนใช้ 15 นาที · **ปลุกด้วยการเปิด `/health/default` ในเบราว์เซอร์ก่อนอัดคลิป** (อย่าปลุกด้วยการทัก LINE) · SQLite หายทุกครั้งที่หลับหรือ deploy (คิวในชีตยังอยู่) · **ไม่มี Shell/SSH** ⇒ รัน `set_service_duration.py` บนเซิร์ฟเวอร์ไม่ได้ ทุกบริการนับ 60 นาที · รายละเอียดใน HANDOFF §0 |
+| env บน Render Demo | ใส่จาก `demo-data/env_demo_nailly.txt` เท่านั้น — **อย่าวาง `.env.example` หรือ `.env` ทั้งไฟล์** · ไม่ตั้ง `AI_PROVIDER_ORDER` (= `groq,gemini`) · ไม่มี OpenAI · ยังไม่มี `ADMIN_API_KEY` / `DEFAULT_ADMIN_IDS` |
+| `/health/{shop_id}` | ไม่ส่ง header `X-Admin-Key` = ได้แค่ `{"status":"ok"}` (ใช้ปลุก service ได้) · ส่ง key ที่ตรง `ADMIN_API_KEY` หรือ `{PREFIX}_ADMIN_API_KEY` = เห็นรายละเอียด + `settings` 7 ค่าพร้อมที่มา (`shop`/`global`/`default`) |
+| Apps Script | โค้ดใน Google **ไม่ดึงจาก GitHub เอง** — แก้ `apps_script/Code.gs` แล้วต้องวางใหม่ + Deploy → Manage deployments → ดินสอ → New version (ห้าม New deployment = URL เปลี่ยน) · ต้องตั้ง Script property `APPS_SCRIPT_SECRET` (ไม่ตั้ง = ปฏิเสธทุก POST) |
+| แท็บ คิว | ยกเลิก = เปลี่ยนคอลัมน์ สถานะ เป็น "ยกเลิกแล้ว" แถวไม่หาย · ขีดฆ่า/สีเทาด้วยกฎจัดรูปแบบตามเงื่อนไข `=$H2="ยกเลิกแล้ว"` ช่วง A2:J (สร้างโดย `setupSheets` ใน `fix-cancelled-strike` · รันซ้ำได้) · คอลัมน์ J = LINE userId จริง ⇒ ซ่อนก่อนอัดคลิป (สัญญาข้อ 8) |
+| พฤติกรรมแชต (production readiness) | รวมข้อความที่ส่งติดกันภายใน 1 วินาทีเป็นคำตอบเดียว · ยกเลิกคิวต้องพิมพ์ "ยืนยัน" อีกครั้ง · ข้อความที่มี "?" / "ไหม" / "หรือ" ไม่นับเป็นยืนยัน · ร่างการจองหมดอายุ 30 นาที · ส่งรูป/ไฟล์ = ตอบว่าได้รับแล้ว + แจ้งแอดมิน · ไม่ตอบในกลุ่ม · บอทจำชื่อ/เบอร์/บริการล่าสุดของลูกค้า (หายเมื่อ Render หลับ) |
+| Render Free | หลับหลังไม่มีคนใช้ 15 นาที · **ปลุกด้วยการเปิด `/health/default` ในเบราว์เซอร์ก่อนอัดคลิป** · SQLite หายทุกครั้งที่หลับหรือ deploy (คิวในชีตยังอยู่) · **ไม่มี Shell/SSH** ⇒ ทุกบริการนับ 60 นาที · รายละเอียดใน HANDOFF §0 |
 | ผลต่อคลิป (Render Free) | คิวที่จองก่อน service หลับ **ยกเลิกผ่านแชตไม่ได้** และ **ไม่ถูกนับตอนเช็กคิวเต็ม** ⇒ จองและยกเลิกให้จบในช่วงที่ยังตื่น · อย่าทำคลิปโชว์คิวเต็ม/คิวยาวทับกัน |
-| AI | ลำดับ `AI_PROVIDER_ORDER=groq,gemini` · Groq = หลัก (`DEFAULT_GROQ_API_KEY`) · Gemini = สำรอง ใช้ `gemini-3.5-flash-lite` (`gemini-2.5-*` ถูก Google ปิดสำหรับผู้ใช้ใหม่ → 404) · google-genai 3.8.0 เรียก API `v1` · default ใน `config.py` ยังเป็น 2.5 ⇒ ต้องตั้ง `GEMINI_MODELS` เสมอ |
-| ทดสอบ Gemini จริง | `smoke_gemini.py` (Human Lead รัน · key ผ่าน `Read-Host` เท่านั้น) — วิธีรันใน HANDOFF §31 |
-| ค่ารวมทั้งเซิร์ฟเวอร์ (ยังไม่แยกรายร้าน) | `PRICE_GUARD_MODE`, `MEDICAL_GUARD_*`, `SHOP_CAPACITY`, `DEFAULT_SERVICE_MINUTES`, `KNOWLEDGE_CACHE_TTL` → แก้ใน TASK_003 |
+| AI | ลำดับ `groq,gemini` (ค่าเริ่มต้น) · Groq = หลัก (`DEFAULT_GROQ_API_KEY`, รุ่นตั้งได้ด้วย `GROQ_MODELS`) · Gemini = สำรอง `gemini-3.5-flash-lite` (`gemini-2.5-*` → 404) · Gemini ส่งเครื่องมือจองคิวด้วย (`AI_BOOKING_TOOL` ไม่ตั้ง = เปิด) · โค้ดรองรับแค่ `openai`/`groq`/`gemini` |
+| ทดสอบ Gemini จริง | `smoke_gemini.py` (Human Lead รัน · key ผ่าน `Read-Host` เท่านั้น) — ยังไม่ครอบเส้นทางเครื่องมือจองคิว (TASK_006) |
+| ค่ารายร้าน (TASK_003) | `PRICE_GUARD_MODE`, `MEDICAL_GUARD_MODE`, `BOOKING_CLAIM_GUARD_MODE`, `MEDICAL_GUARD_MESSAGE`, `KNOWLEDGE_CACHE_TTL`, `SHOP_CAPACITY`, `DEFAULT_SERVICE_MINUTES` ตั้งเป็น `{PREFIX}_{ชื่อ}` ได้ → ค่ารวม → ค่าเริ่มต้นในโค้ด · helper `shop_env.py` (ห้าม `load_dotenv`) · `DEFAULT_SERVICE_MINUTES` คือค่ารวมเสมอ (ของร้าน default = `DEFAULT_DEFAULT_SERVICE_MINUTES`) |
 | LINE userId | แยกตาม Provider — ADMIN_IDS ของคลินิก (Thunder-Dev) ใช้กับ Nailly (Next Brain) ไม่ได้ |
-| Python | เซิร์ฟเวอร์ 3.11 (Dockerfile) · NB 3.11 · PC 3.13 — เทสต์ผ่านทั้งสองเวอร์ชัน (ยืนยันซ้ำหลัง TASK_002) |
-| เทสต์ | สคริปต์ `python` ธรรมดา ไม่ใช่ pytest · รันทุกไฟล์: ดู README · `test_dates` ล้มเฉพาะใน sandbox ของ DeepSeek (`mkdtemp`) ไม่ใช่บั๊ก |
-| DeepSeek harness | PC: `cd D:\dev\deepseek-harness` → `node .\apps\cli\lib\bin.js web` · NB: `cd <โฟลเดอร์ repo>` → `dsh web` · sandbox เขียน `.git` ไม่ได้และต่อเน็ตไม่ได้ ⇒ branch/commit/push/pip ต้องกดอนุญาตทีละครั้ง (อยู่ใน Backlog) |
+| Python | เซิร์ฟเวอร์ 3.11 (Dockerfile) · NB 3.11 · PC 3.13 — Claude รันเทสต์ซ้ำบน 3.11 ทุกครั้งที่ตรวจ |
+| เทสต์ | `test_*.py` เป็นสคริปต์ `python` ธรรมดา ไม่ใช่ pytest · Apps Script: `node apps_script/test_code.js` · `test_dates` ล้มเฉพาะใน sandbox ของ DeepSeek (`mkdtemp`) ไม่ใช่บั๊ก |
+| เครื่องมือ | **Claude Code ใน VS Code** = คนเขียนโค้ด (กติกาใน `CLAUDE.md`) · **Claude แชต** = เขียนสเปก + ตรวจ: อ่าน repo ผ่าน GitHub และอ่านไฟล์ในโฟลเดอร์ `D:\Projects\demo-nail-salon-bot` ผ่านแอป Claude desktop (shell บนเครื่องยังใช้ไม่ได้ ⇒ รันเทสต์จากโค้ดบน GitHub) · DeepSeek harness: เลิกใช้เป็นหลักแล้ว |
 | ความลับ | `Documents\nailly-secrets.txt` บนเครื่อง · env บน Render · **ไม่อยู่ใน repo** |
 
 ## การตัดสินใจที่ทำไปแล้ว (ไม่ต้องถามซ้ำ)
@@ -73,21 +78,27 @@
 - **Provider LINE ใหม่ใช้ชื่อ Next Brain** — ร้านลูกค้าในอนาคตอยู่ใต้ Provider เดียวกัน
 - **Demo รันบน Render Free แยก service** — ไม่รวมกับเซิร์ฟเวอร์คลินิกเพราะค่ารวมชนกัน
 - **ทดลองของใหม่ที่ repo Demo ก่อน** แล้วค่อยนำไป template (ข้อยกเว้นที่อนุมัติ: template = ระบบที่รันจริง)
-- **ยังไม่ย้ายไป PostgreSQL (8 ธ.ค.)** — Postgres ฟรีของ Render หมดอายุ 30 วัน · ต้องเขียน `db.py` ใหม่รวมระบบกันจองชน (`BEGIN IMMEDIATE`) · ผิดสัญญาข้อ 5 และ ANTI-SCOPE · ตัดสินใจอีกครั้งตอนเข้าระดับ 2 (ดู Backlog)
+- **ยังไม่ย้ายไป PostgreSQL (8 ธ.ค.)** — ตัดสินใจอีกครั้งตอนเข้าระดับ 2
 - **google-genai 3.8.0** (8 ธ.ค.) — pin เลขตรงตัว · Gemini ใช้ `gemini-3.5-flash-lite`
-- **งานอัปเดต dependency ต้องรัน smoke test ด้วย key จริงก่อน merge** ไม่ใช่หลัง merge (บทเรียน TASK_002: เทสต์ปกติไม่เรียก API จริง)
-- **Groq เป็น AI หลักของ Demo** (8 ธ.ค.) — ฟรีและตอบเร็ว · สร้าง key ใหม่ในบัญชี Groq เดิม (ตั้งชื่อเช่น `nailly-demo`) เพื่อยกเลิกแยกจากคลินิกได้ถ้าหลุด · โควตา Groq นับรวมทั้ง organization ไม่ใช่ต่อ key ⇒ Demo กับคลินิกใช้โควตาก้อนเดียวกันไม่ว่าจะใช้ key ไหน (ทราฟฟิก Demo น้อย จึงรับได้)
-- **ยอมรับข้อจำกัด Render Free สำหรับระดับ 1** (8 ธ.ค.) — Demo ใช้ถ่ายคลิปการตลาด ไม่ใช้กับลูกค้าจริง ⇒ ทุกบริการนับ 60 นาที · ยกเลิกคิวได้เฉพาะช่วงที่ service ยังตื่น · ไม่ต้องจ่าย Render หรือแก้โค้ดเพื่อเรื่องนี้
-- **Medical guard ของ Demo คง `block`** (8 ธ.ค.) — ร้านเล็บก็โดนถามเรื่องเชื้อรา/แพ้เจล/เล็บขบ และ AI ไม่ควรแนะนำยาในนามร้าน · ข้อความ: `เรื่องอาการหรือการใช้ยา แนะนำปรึกษาแพทย์หรือเภสัชกรนะคะ 🙏 ถ้าต้องการจองคิว ทักมาได้เลยค่ะ` (อยู่ใน `env_demo_nailly.txt` · ไม่มีคำใน `_MEDICAL_TOKENS`)
+- **งานอัปเดต dependency ต้องรัน smoke test ด้วย key จริงก่อน merge** ไม่ใช่หลัง merge
+- **Groq เป็น AI หลักของ Demo** (8 ธ.ค.) — ฟรีและตอบเร็ว · key แยก `nailly-demo` · โควตานับรวมทั้ง organization
+- **ยอมรับข้อจำกัด Render Free สำหรับระดับ 1** (8 ธ.ค.) — ไม่จ่าย Render หรือแก้โค้ดเพื่อเรื่องนี้
+- **Medical guard ของ Demo คง `block`** (8 ธ.ค.) — ข้อความอยู่ใน `env_demo_nailly.txt`
+- **TASK_003 ขอบเขต** (11 ธ.ค.) — อนุญาตแตะ `config.py`/`db.py`/`ai_agent.py` + `main.py` (health) + ไฟล์ใหม่ `shop_env.py` · ไม่รวมเวลาบริการจากชีตและเรื่องฐานข้อมูล · helper ห้ามโหลด `.env` เพื่อไม่ให้เทสต์ขึ้นกับเครื่อง
+- **Claude Code แทน DeepSeek เป็นคนเขียนโค้ด** (12 ธ.ค.) — คนตรวจต้องเป็น Claude อีก session · ส่งงานผ่าน branch + `reports/TASK_XXX.md` · Claude แชตเข้าถึงโฟลเดอร์ repo บนเครื่องได้
+- **เก็บงาน production readiness ไว้ ไม่ revert** (12 ธ.ค.) — เทสต์ผ่านและทดสอบบน LINE ผ่าน · ตามเก็บใน TASK_006 แทน
+- **ขีดฆ่าแถวที่ยกเลิกด้วยกฎจัดรูปแบบของชีต ไม่ใช่ให้สคริปต์ขีดตอนยกเลิก** (12 ธ.ค.) — คนในร้านแก้สถานะเองก็ขีด · เปลี่ยนกลับเส้นก็หาย · ไม่แตะเส้นทางจอง/ยกเลิก
+- **วาง `Code.gs` ใน Google ให้ตรงกับ repo เสมอ** (12 ธ.ค.) — โค้ดใน repo ต้องเป็นตัวที่รันจริง
 
 ## งานธุรกิจค้าง
+- [ ] ถ่ายคลิป TikTok 1–5 ตามเอกสาร "สคริปต์ TikTok 5 คลิปแรก" (คลิปยกเลิก: เพิ่มขั้นพิมพ์ "ยืนยัน")
 - [ ] เติม `[ชื่อของคุณ]` และพื้นหลังในหน้า "เกี่ยวกับเรา" ของ nextbrainth.com (ทั้ง TH/EN)
 - [ ] เติม `[ ]` ใน `privacy.html` (ผู้ให้บริการ AI, เซิร์ฟเวอร์, ระยะเวลาเก็บข้อมูล) — ผู้ให้บริการ AI ตอนนี้: Groq (หลัก) + Google Gemini (สำรอง)
 - [ ] เช็กว่า nextbrainth.com อัปเดตแล้ว + ปุ่ม LINE เปิดหน้าเพิ่มเพื่อนถูกบัญชี
 - [ ] Lead ร้านตัดผม (กลุ่ม Facebook หาจ้างทำเว็บไซต์) — คอมเมนต์ + DM ตามที่ร่างไว้ · ถามเรื่องเลือกช่าง
-- [ ] ถ่ายคลิป TikTok 1–5 ตามเอกสาร "สคริปต์ TikTok 5 คลิปแรก"
 - [ ] แก้โปรไฟล์ Fastwork ที่เขียนว่าใช้ n8n → เขียนด้วย Python
 
 ## คำถามที่ยังเปิดอยู่
+- Render `nailly-demo` deploy อัตโนมัติทุกครั้งที่ main เปลี่ยนหรือไม่ (12 ธ.ค. พฤติกรรมใหม่ขึ้นบน LINE แล้ว แต่ไม่รู้ว่า auto หรือกด deploy เอง)
 - nextbrainth.com โฮสต์ที่ไหน (deploy อัตโนมัติจาก GitHub หรือไม่)
-- ชีตคลินิกทันตกรรมมีแท็บ/คอลัมน์อะไร (Apps Script ของคลินิกไม่อยู่ใน repo) — ไม่เกี่ยวกับ Demo แล้ว (Demo ใช้ชีตใหม่) · ต้องรู้ก่อน TASK_004
+- ชีตคลินิกทันตกรรมมีแท็บ/คอลัมน์อะไร (Apps Script ของคลินิกไม่อยู่ใน repo) — ต้องรู้ก่อน TASK_004
