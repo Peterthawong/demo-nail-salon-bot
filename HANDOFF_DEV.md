@@ -774,3 +774,31 @@ Env ใหม่ของ Demo: `APPS_SCRIPT_SECRET` (ต้องตรงก�
 - คงค่าเริ่มต้น `GEMINI_MODELS` ของ template เป็น `gemini-3.5-flash-lite`
 - ตรวจว่า env เดิมของคลินิกไม่ถูกตีความเป็นค่ารายร้าน (เช่น `DEFAULT_SERVICE_MINUTES` ยังเป็นค่ารวม)
 - หลัง deploy เปิด `/health/<shop_id>` ของคลินิก แล้วดู `settings[].source` ว่าตรงกับ env ที่ตั้งไว้
+
+## TASK_008 — ปุ่ม Quick Reply ตอนยืนยันจอง / ยืนยันยกเลิก
+
+ปุ่มของ LINE (action แบบ `message` — ส่งข้อความเหมือนลูกค้าพิมพ์เอง ไม่ใช้ postback)
+เส้นทางยืนยันเดิม (`_looks_like_confirm` + fast-path) ทำงานต่อโดยไม่รับ event ชนิดใหม่
+
+ชนิดปุ่ม (ตัวบอกชนิด: `ai_agent.confirm_buttons(reply_text) -> "booking" | "cancel" | ""`)
+- ตรวจจากส่วนท้ายของข้อความคงที่ในโค้ด (`_MSG_PROPOSE_ASK_CONFIRM`, `_MSG_CANCEL_ASK_TAIL`) ไม่ hard-code ซ้ำ
+  ⇒ แก้ถ้อยคำที่ค่าคงที่ตัวเดียว ชนิดปุ่มไม่หลุด · คำตอบอื่นทั้งหมดได้ `""` = ไม่มีปุ่ม
+- ค่าที่ `ask_shop_ai` คืนยังเป็น tuple 3 ค่า (ไม่เปลี่ยน)
+- `main._buttons_for(reply_text)` สร้างปุ่ม · `_reply_or_push(..., quick_reply=None)` แนบทั้ง reply และ fallback push
+- ชื่อ `_send_quick_reply` ใน `main.py` ("ตอบเร็ว") ไม่เกี่ยวกับปุ่ม
+
+| ชนิด | ป้ายปุ่ม → ข้อความที่ส่งเมื่อกด |
+| --- | --- |
+| `booking` (สรุปการจอง) | `✅ ยืนยันจอง` → `ยืนยัน` · `✏️ แก้ไข` → `ขอแก้ไข` |
+| `cancel` (ถามยกเลิก) | `✅ ยืนยันยกเลิก` → `ยืนยัน` · `↩️ ไม่ยกเลิก` → `ไม่ยกเลิก` |
+
+กับดักที่ต้องจำ
+1. **ปุ่มยกเลิกต้องส่ง `ยืนยัน` ไม่ใช่ `ยืนยันยกเลิก`** — `_DENY_WORDS` มี `ยกเลิก` ⇒ `_looks_like_confirm("ยืนยันยกเลิก")` เป็น False ⇒ คิวไม่ถูกยกเลิก
+2. **`ไม่ยกเลิก` ห้ามไปถึง AI** — เดิมคำปฏิเสธล้าง pending cancel แล้วไหลไปเรียก AI ซึ่งอาจใส่ `[CANCEL_BOOKING]` ทำให้ถามยกเลิกซ้ำ
+   ตอนนี้ถ้ามี pending cancel ที่ยังไม่หมดอายุ และข้อความหลัง `_normalize_thai` **เท่ากับ** คำใดคำหนึ่งใน `_CANCEL_DECLINE_EXACT`
+   (`ไม่ยกเลิก` · `ไม่ต้องยกเลิก` · `ยังไม่ยกเลิก` · `ไม่` · `ไม่แล้ว`) → ล้าง pending cancel + ตอบ `_MSG_CANCEL_DECLINED` ทันที ไม่เรียก AI และบันทึกประวัติแชต
+   คำปฏิเสธอื่นใน `_DENY_WORDS` (ขอเลื่อน, เดี๋ยวก่อน, คำถามที่มี ไหม) และ `ไม่เป็นไร` (กำกวม) ยังเป็นพฤติกรรมเดิม: ล้าง pending cancel แล้วไปเส้นทาง AI
+3. ข้อความที่ไม่ควรมีปุ่ม: ข้อความขอแก้วัน/เวลาใหม่ (`_MSG_BAD_DATE_*`, `_MSG_SLOT_TAKEN_CUSTOMER`, `_MSG_BAD_TIME_CUSTOMER`), `_MSG_NEED_CONFIRM_CUSTOMER`, `_MSG_NO_DRAFT`, `_MSG_PROPOSE_RETRY` — ไม่มีร่างที่ยืนยันได้ หรือต้องแก้ข้อมูลก่อน
+4. ป้ายปุ่ม ≤ 20 ตัวอักษร · ข้อความที่ส่ง ≤ 300 (ข้อจำกัดของ LINE) · เทสต์ครอบแล้ว
+
+เทสต์: `python test_quick_reply.py` (mock LINE ทั้งหมด) · ยังไม่พิสูจน์: หน้าตาปุ่มบน LINE มือถือ/คอมจริง และ quick reply บน fallback push

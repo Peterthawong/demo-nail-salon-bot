@@ -15,8 +15,11 @@ from linebot.v3.messaging import (
     AsyncApiClient,
     AsyncMessagingApi,
     Configuration,
-    ReplyMessageRequest,
+    MessageAction,
     PushMessageRequest,
+    QuickReply,
+    QuickReplyItem,
+    ReplyMessageRequest,
     TextMessage
 )
 from linebot.v3.webhooks import ImageMessageContent, MessageEvent, TextMessageContent
@@ -27,7 +30,7 @@ from ai_agent import SYSTEM_ERROR_REPLY, BOOKING_SAVE_TIMEOUT
 from sheets_service import save_booking_to_sheets
 from config import discover_shop_ids, get_shop_config, inspect_shop_env
 from logging_config import setup_logging
-from ai_agent import ask_shop_ai, clear_knowledge_cache
+from ai_agent import ask_shop_ai, clear_knowledge_cache, confirm_buttons
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -633,7 +636,31 @@ async def log_shops_on_startup():
         logger.error("state prune failed: %r", exc)
 
 
-async def _reply_or_push(line_bot_api, shop_id: str, user_id: str, reply_token: str, text: str) -> None:
+# (ป้าย, ข้อความที่ส่งเข้าแชตเมื่อกด) — ป้ายยาวไม่เกิน 20 ตัวอักษร
+# ปุ่มยกเลิกต้องส่ง "ยืนยัน": "ยืนยันยกเลิก" มีคำว่า "ยกเลิก" ซึ่งอยู่ใน _DENY_WORDS
+# ทำให้ _looks_like_confirm เป็น False และคิวจะไม่ถูกยกเลิก
+_CONFIRM_BUTTONS = {
+    "booking": (("✅ ยืนยันจอง", "ยืนยัน"), ("✏️ แก้ไข", "ขอแก้ไข")),
+    "cancel": (("✅ ยืนยันยกเลิก", "ยืนยัน"), ("↩️ ไม่ยกเลิก", "ไม่ยกเลิก")),
+}
+
+
+def _buttons_for(reply_text: str):
+    """QuickReply for a confirm prompt, or None for any other reply."""
+    spec = _CONFIRM_BUTTONS.get(confirm_buttons(reply_text))
+    if not spec:
+        return None
+    return QuickReply(
+        items=[
+            QuickReplyItem(action=MessageAction(label=label, text=sent_text))
+            for label, sent_text in spec
+        ]
+    )
+
+
+async def _reply_or_push(
+    line_bot_api, shop_id: str, user_id: str, reply_token: str, text: str, quick_reply=None
+) -> None:
     clean_text = (text or "").strip()
     if not clean_text:
         return
@@ -642,7 +669,7 @@ async def _reply_or_push(line_bot_api, shop_id: str, user_id: str, reply_token: 
             await line_bot_api.reply_message(
                 ReplyMessageRequest(
                     reply_token=reply_token,
-                    messages=[TextMessage(text=clean_text)],
+                    messages=[TextMessage(text=clean_text, quick_reply=quick_reply)],
                 )
             )
             return
@@ -650,7 +677,9 @@ async def _reply_or_push(line_bot_api, shop_id: str, user_id: str, reply_token: 
             logger.warning("[%s] reply_message failed, falling back to push: %r", shop_id, reply_exc)
     if user_id:
         await line_bot_api.push_message(
-            PushMessageRequest(to=user_id, messages=[TextMessage(text=clean_text)])
+            PushMessageRequest(
+                to=user_id, messages=[TextMessage(text=clean_text, quick_reply=quick_reply)]
+            )
         )
         PUSH_COUNTER[shop_id] = PUSH_COUNTER.get(shop_id, 0) + 1
 
@@ -725,7 +754,14 @@ async def _process_user_text(config: dict, user_id: str, user_text: str, reply_t
         try:
             async with AsyncApiClient(line_config) as api_client:
                 line_bot_api = AsyncMessagingApi(api_client)
-                await _reply_or_push(line_bot_api, shop_id, user_id, reply_token, reply_text)
+                # ส่ง quick_reply เฉพาะเมื่อมีปุ่ม — คำตอบอื่นเรียกเหมือนเดิมทุกประการ
+                buttons = _buttons_for(reply_text)
+                if buttons is not None:
+                    await _reply_or_push(
+                        line_bot_api, shop_id, user_id, reply_token, reply_text, quick_reply=buttons
+                    )
+                else:
+                    await _reply_or_push(line_bot_api, shop_id, user_id, reply_token, reply_text)
 
                 if booking_alert and config["admin_ids"]:
                     if isinstance(booking_alert, tuple):
