@@ -18,6 +18,7 @@
 3. **สร้างแท็บ:** ในหน้า Apps Script เลือกฟังก์ชัน `setupSheets` ที่ dropdown ด้านบน → กด Run
    - ครั้งแรก Google จะขอสิทธิ์ → Review permissions → เลือกบัญชี → ถ้าขึ้น "Google hasn't verified this app" ให้กด Advanced → Go to Nailly Demo Script (สคริปต์ของคุณเอง) → Allow
    - กลับไปที่ชีต ต้องเห็น 4 แท็บ: ข้อมูลร้าน · บริการ · FAQ · คิว (ลบแท็บ `Sheet1` ทิ้งได้)
+   - `setupSheets` ตั้งกฎให้แถวในแท็บ คิว **ขีดฆ่าเองเมื่อ สถานะ = ยกเลิกแล้ว** (ดูได้ที่ Format → Conditional formatting)
 4. **ใส่ข้อมูล:** ทำทีละแท็บ ข้อมูลร้าน / บริการ / FAQ — เปิดแท็บนั้น → File → Import → Upload → เลือกไฟล์ CSV ที่ตรงกันใน `D:\Projects\demo-nail-salon-bot\demo-data\` → Import location: **Replace current sheet** → Import data
    - แท็บ **คิว** ไม่ต้อง import (ให้มีแค่หัวคอลัมน์)
 5. **ตั้งรหัสลับ:** ในหน้า Apps Script กดรูปเฟือง (Project Settings) → Script properties → Add script property
@@ -35,6 +36,7 @@
 ## ถ้าแก้โค้ดสคริปต์ภายหลัง
 แก้ข้อมูลในชีต = ไม่ต้องทำอะไร · **แก้โค้ด** = ต้อง Deploy → Manage deployments → ดินสอ (Edit) → Version: **New version** → Deploy
 (URL เดิมใช้ต่อได้ · ถ้ากด New deployment จะได้ URL ใหม่ ต้องไปแก้ Render)
+· ชีตที่ตั้งไว้ก่อนมีกฎขีดฆ่า: รัน `setupSheets` อีกครั้งได้เลย ไม่ลบข้อมูลและไม่สร้างกฎซ้ำ
 
 ## สัญญากับบอท
 ดู HANDOFF §28 และหัวไฟล์ `Code.gs` · ตอบ `SUCCESS` / `NOT_FOUND` / `UNAUTHORIZED` / `ERROR` เป็นข้อความล้วน
