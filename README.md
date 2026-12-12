@@ -54,6 +54,11 @@ uvicorn main:app --reload --port 8000
 | `DEFAULT_ADMIN_IDS` | LINE userId ของแอดมินที่รับแจ้งเตือน คั่นด้วย `,` |
 | `DEFAULT_ENABLE_SHEETS` / `DEFAULT_ENABLE_BOOKING` | เปิด/ปิดการดึงข้อมูลจากชีต และการจองคิว |
 | `GLOBAL_GEMINI_API_KEY`, `DEFAULT_GROQ_API_KEY` | API key ของ AI (ลำดับตาม `AI_PROVIDER_ORDER`) |
+| `DEFAULT_ANTHROPIC_API_KEY` (หรือ `ANTHROPIC_API_KEY` ค่ารวม) | API key ของ Claude · ไม่ตั้ง = ข้าม `claude` ในลำดับ |
+| `AI_PROVIDER_ORDER` | ลำดับผู้ให้บริการ AI คั่นด้วย `,` จาก `groq` `gemini` `openai` `claude` (ค่าเริ่มต้น `groq,gemini`) — ตั้งรายร้านได้ |
+| `GROQ_MODELS` / `GEMINI_MODELS` / `OPENAI_MODELS` / `CLAUDE_MODELS` | รุ่นของแต่ละผู้ให้บริการ คั่นด้วย `,` ลองตามลำดับ (ค่าเริ่มต้น `openai/gpt-oss-120b` · `gemini-3.5-flash-lite` · `gpt-4o-mini` · `claude-haiku-5-5`) — ตั้งรายร้านได้ |
+| `CLAUDE_EFFORT` | `low` `medium` `high` `xhigh` `max` (ค่าเริ่มต้น `low` = เร็ว/ถูก) · ค่าไม่ถูกต้อง = ไม่ส่ง effort — ตั้งรายร้านได้ |
+| `CLAUDE_TIMEOUT` | วินาทีรอ Claude (ค่าเริ่มต้น 15) — ค่ารวมเท่านั้น |
 | `SHOP_CAPACITY` | จำนวนคิวที่รับพร้อมกันได้ (Demo = 2) — ตั้งรายร้านได้ เช่น `NAILLY_SHOP_CAPACITY=2` |
 | `DEFAULT_SERVICE_MINUTES` | ระยะเวลาบริการที่ไม่ได้ตั้งไว้ (ค่าเริ่มต้น 60) |
 | `PRICE_GUARD_MODE` | `warn` = บอทบอกราคาได้ · `block` = บอทไม่บอกราคา ให้รอแอดมิน (Demo ใช้ `warn`) |
@@ -70,6 +75,26 @@ uvicorn main:app --reload --port 8000
 — ไม่ตั้งเป็นรายร้าน = ใช้ค่ารวมชื่อเดิม · ไม่ตั้งทั้งคู่ = ค่าเริ่มต้นในโค้ด
 · ชื่อรวม `DEFAULT_SERVICE_MINUTES` เป็นค่ารวมเสมอ ไม่ใช่ค่าของร้าน `default`
 (ถ้าจะตั้งให้ร้าน `default` เอง ใช้ `DEFAULT_DEFAULT_SERVICE_MINUTES`)
+
+### เลือกผู้ให้บริการ AI / รุ่น รายร้าน (TASK_007)
+
+`AI_PROVIDER_ORDER`, `*_MODELS` ทั้ง 4 ตัว, `CLAUDE_EFFORT` และ API key ตั้งเป็น `<PREFIX>_<ชื่อ>` ได้ เช่น ร้าน `default`:
+
+    DEFAULT_AI_PROVIDER_ORDER=claude,gemini,groq
+    DEFAULT_ANTHROPIC_API_KEY=...
+    DEFAULT_CLAUDE_MODELS=claude-sonnet-5-5
+
+ร้านอื่นที่ไม่ตั้งค่ารายร้านจะใช้ค่ารวม (`AI_PROVIDER_ORDER` ฯลฯ) แล้วค่อยใช้ค่าเริ่มต้น — อ่านใหม่ทุกข้อความ ไม่ต้อง restart ·
+ไม่ตั้งอะไรใหม่ = ลำดับและรุ่นเท่าเดิม · ลำดับที่ไม่มีชื่อผู้ให้บริการที่รู้จักเลยถูกมองว่าไม่ได้ตั้ง
+ยืนยันบน Render จาก log: `answered by claude` · ตอนนี้ `/health/<shop>` ยังไม่แสดง `claude` ใน `providers`
+
+ทดสอบ Claude จริงบนเครื่อง (ใช้ timeout/effort/max_tokens เดียวกับเซิร์ฟเวอร์):
+
+    $env:ANTHROPIC_API_KEY = Read-Host -Prompt "ANTHROPIC_API_KEY"
+    .\.venv\Scripts\python.exe smoke_claude.py
+    Remove-Item Env:\ANTHROPIC_API_KEY
+
+ต้องได้ `PASS` ทั้ง 2 กรณี (`general` และ `booking-tool`) ก่อนตั้ง key บน Render
 
 **ห้าม commit ไฟล์ `.env`** (`.gitignore` กันไว้แล้ว) และห้ามใช้ token, ชีต หรือ Apps Script ของร้านอื่น
 

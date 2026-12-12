@@ -43,6 +43,27 @@ PROVIDER_ORDER = [
     if p.strip()
 ]
 
+KNOWN_PROVIDERS = ("openai", "groq", "gemini", "claude")
+
+
+def _parse_provider_list(raw: str) -> list[str]:
+    return [p.strip().lower() for p in (raw or "").split(",") if p.strip()]
+
+
+def _provider_order(shop_id: str) -> list[str]:
+    """Provider order for one shop. Read on every call, never cached.
+
+    Per-shop AI_PROVIDER_ORDER, then the server-wide one, then PROVIDER_ORDER
+    (the import-time default). A value with no known provider name is treated
+    as unset so a typo cannot leave the shop with no AI at all.
+    """
+    for raw in shop_setting(shop_id, "AI_PROVIDER_ORDER"):
+        order = _parse_provider_list(raw)
+        if any(p in KNOWN_PROVIDERS for p in order):
+            return order
+    return list(PROVIDER_ORDER)
+
+
 THAI_TZ = timezone(timedelta(hours=7))
 THAI_DAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"]
 THAI_MONTHS = [
@@ -1556,6 +1577,7 @@ async def _call_groq(
     shop_id: str,
     timeout_sec: float = 8.0,
     enable_booking_tool: bool = False,
+    models: list | None = None,
 ) -> str | None:
     messages = [{"role": "system", "content": system_instruction}]
     for msg in history:
@@ -1566,7 +1588,7 @@ async def _call_groq(
     use_tools = bool(enable_booking_tool) and _ai_booking_tool_enabled()
 
     async with httpx.AsyncClient(timeout=timeout_sec) as http_client:
-        for model in GROQ_PRIMARY_MODELS:
+        for model in (models or GROQ_PRIMARY_MODELS):
             try:
                 t0 = time.time()
                 request_body = {
@@ -1662,6 +1684,10 @@ def _cool_if_fatal(name: str, exc: BaseException, api_key: str = "") -> None:
     if status == 429:
         _cool_provider(name, COOLDOWN_RATE, "rate limited", api_key)
         return
+    if status == 402:
+        # status code only, never matched in the message text (TASK_007)
+        _cool_provider(name, COOLDOWN_AUTH, "billing rejected", api_key)
+        return
     msg = repr(exc)
     if re.search(r"\b404\b", msg) or "Not Found" in msg or "not_found" in msg:
         _cool_provider(name, COOLDOWN_AUTH, "model unavailable", api_key)
@@ -1735,6 +1761,139 @@ async def _call_openai(
             except Exception as e:
                 logger.warning(f"[{shop_id}] OpenAI ({model}) failed: {type(e).__name__}: {e}")
                 _cool_if_fatal("openai", e, api_key)
+    return None
+
+
+CLAUDE_API_URL = "https://api.anthropic.com/v1/messages"
+CLAUDE_API_VERSION = "2026-10-21"
+CLAUDE_EFFORT_VALUES = ("low", "medium", "high", "xhigh", "max")
+CLAUDE_MIN_MAX_TOKENS = 2048
+# statuses that cool the provider; 400, 529, 5xx and timeouts never do
+_CLAUDE_COOL_STATUSES = (401, 402, 403, 404, 429)
+
+
+def _claude_booking_tool() -> dict:
+    """propose_booking in Claude's schema, built from the OpenAI-style one."""
+    function = _propose_booking_tool()["function"]
+    return {
+        "name": function["name"],
+        "description": function["description"],
+        "input_schema": function["parameters"],
+    }
+
+
+def _claude_messages(history: list, user_message: str) -> list[dict]:
+    """History + new message as Claude messages.
+
+    Only user/assistant roles; empty turns dropped; consecutive turns with the
+    same role joined with "\n"; leading assistant turns dropped so the list
+    starts with a user turn.
+    """
+    messages: list[dict] = []
+    for msg in list(history) + [{"role": "user", "text": user_message}]:
+        text = str(msg.get("text") or "")
+        if not text.strip():
+            continue
+        role = "assistant" if msg.get("role") == "model" else "user"
+        if messages and messages[-1]["role"] == role:
+            messages[-1]["content"] += "\n" + text
+        else:
+            messages.append({"role": role, "content": text})
+    while messages and messages[0]["role"] != "user":
+        messages.pop(0)
+    return messages
+
+
+def _claude_error_type(exc: BaseException) -> str:
+    """error.type from the response body, or "". Never reads or logs prompt text."""
+    try:
+        value = exc.response.json()["error"]["type"]
+    except Exception:
+        return ""
+    return str(value)[:60] if isinstance(value, str) else ""
+
+
+async def _call_claude(
+    api_key: str,
+    models: list,
+    system_instruction: str,
+    history: list,
+    user_message: str,
+    shop_id: str,
+    timeout_sec: float = 15.0,
+    enable_booking_tool: bool = False,
+    effort: str = "low",
+):
+    messages = _claude_messages(history, user_message)
+    # thinking counts toward max_tokens, so leave room for it
+    max_tokens = max(_ai_max_tokens(), CLAUDE_MIN_MAX_TOKENS)
+    use_tools = bool(enable_booking_tool) and _ai_booking_tool_enabled()
+    effort = (effort or "").strip().lower()
+
+    async with httpx.AsyncClient(timeout=timeout_sec) as http_client:
+        for model in models:
+            try:
+                t0 = time.time()
+                # never send temperature / top_p / top_k: version 2026-10-21 answers 400
+                request_body = {
+                    "model": model,
+                    "max_tokens": max_tokens,
+                    "system": system_instruction,
+                    "messages": messages,
+                }
+                if effort in CLAUDE_EFFORT_VALUES:
+                    request_body["output_config"] = {"effort": effort}
+                if use_tools:
+                    request_body["tools"] = [_claude_booking_tool()]
+                res = await http_client.post(
+                    CLAUDE_API_URL,
+                    headers={
+                        "x-api-key": api_key,
+                        "anthropic-version": CLAUDE_API_VERSION,
+                        "content-type": "application/json",
+                    },
+                    json=request_body,
+                )
+                res.raise_for_status()
+                data = res.json()
+                blocks = data.get("content") or []
+                text_parts = []
+                tool_calls = []
+                for block in blocks:
+                    if not isinstance(block, dict):
+                        continue
+                    kind = block.get("type")
+                    if kind == "text":
+                        text_parts.append(str(block.get("text") or ""))
+                    elif kind == "tool_use":
+                        tool_calls.append({"function": {"name": block.get("name"), "arguments": block.get("input")}})
+                    # "thinking" and any other block type are skipped
+                tool_tag = _booking_draft_tag_from_tool_calls(tool_calls, shop_id) if use_tools else ""
+                raw_body = "".join(text_parts).strip()
+                if tool_tag:
+                    body = _strip_draft_tag(raw_body).strip()
+                    text = (body + "\n" + tool_tag) if body else tool_tag
+                else:
+                    text = raw_body
+                if data.get("stop_reason") == "max_tokens":
+                    logger.warning(
+                        f"[{shop_id}] Claude ({model}) reply truncated: "
+                        f"stop_reason=max_tokens max_tokens={max_tokens}"
+                    )
+                if not text:
+                    logger.warning(f"[{shop_id}] Claude ({model}) returned empty text")
+                    continue
+                logger.info(f"[{shop_id}] Claude ({model}) responded in {time.time() - t0:.2f}s")
+                return text
+            except Exception as e:
+                # log type, status and error.type only: no key, headers, request or message text
+                status = _extract_status_code(e)
+                logger.warning(
+                    f"[{shop_id}] Claude ({model}) failed: {type(e).__name__} "
+                    f"status={status} error_type={_claude_error_type(e) or '-'}"
+                )
+                if status in _CLAUDE_COOL_STATUSES:
+                    _cool_if_fatal("claude", e, api_key)
     return None
 
 
@@ -1972,9 +2131,18 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
     groq_key = config.get("groq_api_key") or os.getenv("GROQ_API_KEY", "").strip()
     openai_key = config.get("openai_api_key") or os.getenv("OPENAI_API_KEY", "").strip()
     gemini_key = config.get("ai_api_key") or ""
+    claude_key = config.get("anthropic_api_key") or ""
 
-    for provider in PROVIDER_ORDER:
-        pkey = groq_key if provider == "groq" else (openai_key if provider == "openai" else gemini_key)
+    provider_order = _provider_order(shop_id)
+    for provider in provider_order:
+        if provider == "groq":
+            pkey = groq_key
+        elif provider == "openai":
+            pkey = openai_key
+        elif provider == "claude":
+            pkey = claude_key
+        else:
+            pkey = gemini_key
         if not _provider_ready(provider, pkey):
             logger.info(f"[{shop_id}] provider={provider} skipped: cooling down")
             continue
@@ -2004,6 +2172,26 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
                 shop_id=shop_id,
                 timeout_sec=float(os.getenv("GROQ_TIMEOUT", "8")),
                 enable_booking_tool=bool(config.get("enable_booking")),
+                models=config.get("groq_models") or None,
+            )
+        elif provider == "claude":
+            if not claude_key:
+                logger.warning(f"[{shop_id}] provider=claude skipped: ANTHROPIC_API_KEY not set")
+                continue
+            try:
+                claude_timeout = float(os.getenv("CLAUDE_TIMEOUT", "15"))
+            except ValueError:
+                claude_timeout = 15.0
+            raw_text = await _call_claude(
+                api_key=claude_key,
+                models=config.get("claude_models") or ["claude-haiku-5-5"],
+                system_instruction=system_instruction,
+                history=history,
+                user_message=bounded_msg,
+                shop_id=shop_id,
+                timeout_sec=claude_timeout,
+                enable_booking_tool=bool(config.get("enable_booking")),
+                effort=config.get("claude_effort", "low"),
             )
         elif provider == "gemini":
             raw_text = await _call_gemini_fallback(
@@ -2025,7 +2213,7 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
             break
 
     if not raw_text:
-        logger.error(f"[{shop_id}] ALL PROVIDERS FAILED order={PROVIDER_ORDER} " f"openai={'yes' if openai_key else 'no'} groq={'yes' if groq_key else 'no'} " f"gemini={'yes' if gemini_key else 'no'}")
+        logger.error(f"[{shop_id}] ALL PROVIDERS FAILED order={provider_order} " f"openai={'yes' if openai_key else 'no'} groq={'yes' if groq_key else 'no'} " f"gemini={'yes' if gemini_key else 'no'} claude={'yes' if claude_key else 'no'}")
         return "ขออภัยค่ะ ขณะนี้ระบบ AI มีผู้ใช้งานหนาแน่นชั่วคราว รบกวนพิมพ์ข้อความใหม่อีกครั้งในสักครู่นะคะ 🙏", None, None
 
     # 5. ดึงข้อมูลจากแท็กคำสั่งและลบแท็กทั้งหมดออกจากข้อความลูกค้า

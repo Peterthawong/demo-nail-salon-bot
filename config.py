@@ -3,6 +3,8 @@ import re
 from dotenv import load_dotenv
 from fastapi import HTTPException
 
+from shop_env import shop_setting
+
 load_dotenv()
 
 _SHOP_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -21,6 +23,35 @@ def _first_env(*names: str) -> str:
         if value:
             return value
     return ""
+
+
+CLAUDE_EFFORT_VALUES = ("low", "medium", "high", "xhigh", "max")
+CLAUDE_EFFORT_DEFAULT = "low"
+
+
+def _model_list(shop_id: str, name: str, default: list) -> list:
+    """Model names: per-shop value, then server-wide value, then the code default.
+
+    Read on every call. A blank value counts as unset (falls back to the next
+    level), as in shop_env.shop_setting.
+    """
+    for raw in shop_setting(shop_id, name):
+        models = [m.strip() for m in raw.split(",") if m.strip()]
+        if models:
+            return models
+    return list(default)
+
+
+def _claude_effort(shop_id: str) -> str:
+    """CLAUDE_EFFORT: shop -> global -> "low". A set but invalid value is not sent ("")."""
+    seen_invalid = False
+    for raw in shop_setting(shop_id, "CLAUDE_EFFORT"):
+        value = raw.strip().lower()
+        if value in CLAUDE_EFFORT_VALUES:
+            return value
+        if value:
+            seen_invalid = True
+    return "" if seen_invalid else CLAUDE_EFFORT_DEFAULT
 
 
 RESERVED_SHOP_PREFIXES = ("DEFAULT", "GLOBAL")
@@ -71,6 +102,7 @@ def inspect_shop_env(shop_id: str) -> dict:
         "OPENAI_API_KEY",
         "GROQ_API_KEY",
         "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
     ):
         candidates = [prefix, prefix.lower()] + [p for p in raw_prefixes if p not in (prefix, prefix.lower())]
         hit = ""
@@ -128,16 +160,19 @@ def get_shop_config(shop_id: str) -> dict:
 
     # 1. ตัวหลัก: OpenAI GPT
     openai_api_key = _first_env(f"{prefix}_OPENAI_API_KEY", "OPENAI_API_KEY")
-    openai_models_raw = os.getenv("OPENAI_MODELS", "gpt-4o-mini")
-    openai_models = [m.strip() for m in openai_models_raw.split(",") if m.strip()]
+    openai_models = _model_list(clean_id, "OPENAI_MODELS", ["gpt-4o-mini"])
 
     # 2. สำรองด่านที่ 1: Groq
     groq_api_key = _first_env(f"{prefix}_GROQ_API_KEY", "GROQ_API_KEY")
 
     # 3. สำรองด่านที่ 2: Gemini
     ai_api_key = _first_env(f"{prefix}_GEMINI_API_KEY", "GLOBAL_GEMINI_API_KEY")
-    models_raw = os.getenv("GEMINI_MODELS", "gemini-3.5-flash-lite")
-    models_list = [m.strip() for m in models_raw.split(",") if m.strip()]
+    models_list = _model_list(clean_id, "GEMINI_MODELS", ["gemini-3.5-flash-lite"])
+
+    # 4. Groq models and Claude (TASK_007): per-shop -> server-wide -> default
+    groq_models = _model_list(clean_id, "GROQ_MODELS", ["openai/gpt-oss-120b"])
+    anthropic_api_key = _first_env(f"{prefix}_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY")
+    claude_models = _model_list(clean_id, "CLAUDE_MODELS", ["claude-haiku-5-5"])
 
     return {
         "shop_id": shop_id.lower(),
@@ -147,6 +182,10 @@ def get_shop_config(shop_id: str) -> dict:
         "openai_api_key": openai_api_key,
         "openai_models": openai_models,
         "groq_api_key": groq_api_key,
+        "groq_models": groq_models,
+        "anthropic_api_key": anthropic_api_key,
+        "claude_models": claude_models,
+        "claude_effort": _claude_effort(clean_id),
         "ai_api_key": ai_api_key,
         "models": models_list,
         "apps_script_url": _first_env(f"{prefix}_APPS_SCRIPT_URL"),
