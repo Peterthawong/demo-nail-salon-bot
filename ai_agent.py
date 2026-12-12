@@ -761,7 +761,7 @@ _MSG_DUPLICATE_CUSTOMER = "\u0e04\u0e34\u0e27\u0e19\u0e35\u0e49\u0e16\u0e39\u0e0
 _MSG_PENDING_ADMIN = "\u26a0\ufe0f \u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01\u0e04\u0e34\u0e27\u0e43\u0e19\u0e23\u0e30\u0e1a\u0e1a\u0e41\u0e25\u0e49\u0e27 \u0e41\u0e15\u0e48\u0e2a\u0e48\u0e07\u0e40\u0e02\u0e49\u0e32 Google Sheets \u0e44\u0e21\u0e48\u0e2a\u0e33\u0e40\u0e23\u0e47\u0e08 [%(shop)s]\n%(summary)s\n\u0e2a\u0e32\u0e40\u0e2b\u0e15\u0e38: %(error)s\n\u0e23\u0e30\u0e1a\u0e1a\u0e08\u0e30\u0e25\u0e2d\u0e07\u0e2a\u0e48\u0e07\u0e43\u0e2b\u0e21\u0e48\u0e2d\u0e31\u0e15\u0e42\u0e19\u0e21\u0e31\u0e15\u0e34 \u0e01\u0e23\u0e38\u0e13\u0e32\u0e15\u0e23\u0e27\u0e08\u0e2a\u0e2d\u0e1a\u0e0a\u0e35\u0e15\u0e14\u0e49\u0e27\u0e22\u0e04\u0e23\u0e31\u0e1a"
 _MSG_NO_DRAFT = 'ไม่พบข้อมูลการจองที่รอยืนยันค่ะ กรุณาแจ้งชื่อ เบอร์โทร บริการ และวัน-เวลาที่ต้องการอีกครั้งนะคะ'
 _MSG_PROPOSE_INTRO = "ขอทวนรายละเอียดการจองคิวให้ตรวจสอบนะคะ"
-_MSG_PROPOSE_ASK_CONFIRM = 'หากข้อมูลทั้งหมดถูกต้อง กรุณาพิมพ์คำว่า "ยืนยัน" เพื่อบันทึกคิว หรือแจ้งสิ่งที่ต้องการแก้ไขได้เลยค่ะ'
+_MSG_PROPOSE_ASK_CONFIRM = 'หากข้อมูลถูกต้อง กดปุ่ม "ยืนยันจอง" ด้านล่าง หรือพิมพ์คำว่า "ยืนยัน" เพื่อบันทึกคิว ถ้าต้องการแก้ไข กด "แก้ไข" หรือพิมพ์บอกได้เลยค่ะ'
 _MSG_PROPOSE_BAD_FIELD = "ขออภัยค่ะ ข้อมูล%(field)sยังไม่ถูกต้อง รบกวนแจ้งข้อมูลนี้ใหม่อีกครั้งนะคะ 🙏"
 _MSG_PROPOSE_RETRY = "ขออภัยค่ะ ระบบยังบันทึกรายละเอียดการจองไม่สำเร็จ รบกวนพิมพ์ ชื่อ เบอร์โทร บริการ วัน และเวลา ในข้อความเดียวอีกครั้งนะคะ 🙏"
 _MSG_SUMMARY = 'ชื่อลูกค้า: %(name)s\nเบอร์โทร: %(phone)s\nบริการ: %(service)s\nวัน-เวลา: %(date)s เวลา %(time)s\nหมายเหตุ: %(note)s'
@@ -1169,7 +1169,22 @@ def _validate_propose_draft(draft: dict, shop_id: str = ""):
     return validated.model_dump(), ""
 
 
-_MSG_CANCEL_ASK_CONFIRM = 'พบรายการนัดหมายของคุณค่ะ:\n\n%(summary)s\n\nหากต้องการยกเลิกนัดนี้ กรุณาพิมพ์คำว่า "ยืนยัน" นะคะ'
+_MSG_CANCEL_ASK_TAIL = 'หากต้องการยกเลิกนัดนี้ กดปุ่ม "ยืนยันยกเลิก" ด้านล่าง หรือพิมพ์คำว่า "ยืนยัน" นะคะ'
+_MSG_CANCEL_ASK_CONFIRM = 'พบรายการนัดหมายของคุณค่ะ:\n\n%(summary)s\n\n' + _MSG_CANCEL_ASK_TAIL
+
+
+def confirm_buttons(reply_text: str) -> str:
+    """Which LINE quick-reply buttons a reply needs: "booking", "cancel" or "".
+
+    Both prompts are fixed texts built by this module (not by the AI), so an
+    exact match on the tail is enough. Everything else gets no buttons.
+    """
+    text = (reply_text or "").strip()
+    if text.endswith(_MSG_PROPOSE_ASK_CONFIRM):
+        return "booking"
+    if text.endswith(_MSG_CANCEL_ASK_TAIL):
+        return "cancel"
+    return ""
 _MSG_CANCEL_OK_CUSTOMER = "ยกเลิกนัดเรียบร้อยแล้วค่ะ 🙏\n\n%(summary)s\n\nขอบคุณที่แจ้งล่วงหน้าค่ะ"
 _MSG_CANCEL_NONE_CUSTOMER = "ไม่พบนัดที่สามารถยกเลิกได้ค่ะ 🙏\nกรุณาติดต่อเจ้าหน้าที่เพื่อตรวจสอบอีกครั้งนะคะ"
 _MSG_CANCEL_ADMIN = "⚠️ ลูกค้ายกเลิกนัด [%(shop)s]\n%(summary)s\n%(note)s"
