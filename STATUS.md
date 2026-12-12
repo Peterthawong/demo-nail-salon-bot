@@ -7,19 +7,24 @@
 (ระดับ 2 = พร้อมรับลูกค้าจริงหลายร้าน · ระดับ 3 = LIFF / Dashboard ทำเมื่อลูกค้าต้องการ)
 
 ## กำลังทำ / ทำต่อทันที
-Demo บน LINE ผ่านการทดสอบหลังงาน production readiness (12 ธ.ค.) — **งานถัดไปคือถ่ายคลิป** · งานโค้ดถัดไป: TASK_006
+Demo บน LINE ผ่านการทดสอบหลังงาน production readiness (12 ธ.ค.) · **ถ่ายคลิปหลัง TASK_008 (ปุ่มยืนยัน) merge แล้ว** · งานโค้ดถัดไป: TASK_008
 
 | # | งาน | ใคร | สถานะ |
 | --- | --- | --- | --- |
 | 1 | Merge PR branch `fix-cancelled-strike` (กฎขีดฆ่าแถวที่ยกเลิกใน `setupSheets` + เทสต์ + README) | Human | push แล้ว 12 ธ.ค. · **ยังไม่ merge** · Claude รัน `node apps_script/test_code.js` ผ่าน |
 | 2 | Render `nailly-demo`: ลบ `AI_PROVIDER_ORDER` ที่เพิ่มไว้ทดสอบ Gemini (ไม่ตั้ง = `groq,gemini`) | Human | ยังไม่ยืนยันว่าลบแล้ว |
 | 3 | ชีต Demo: ลบแถวทดสอบที่อาจเป็นเบอร์จริง (`0931366449`, ชื่อ หญิง) · ยืนยันว่า `Code.gs` ใน Google เป็นตัวเดียวกับ `fix-cancelled-strike` (แถวยกเลิกขีดเองแล้ว 12 ธ.ค. แต่ยังไม่ยืนยันว่ามาจาก `setupSheets` ตัวใหม่หรือตั้งกฎด้วยมือ) | Human | ค้าง |
-| 4 | ถ่ายคลิป TikTok 1–5 — ก่อนอัด: ปล่อย service หลับ 15 นาที หรือใช้บัญชี LINE อื่น (บอทจำชื่อลูกค้าจากการทดสอบ) · ซ่อนคอลัมน์ J · ปลุกด้วย `/health/default` · จองและยกเลิกให้จบตอน service ยังตื่น · คลิปยกเลิกมีขั้น "ยืนยัน" เพิ่ม | Human | ยังไม่ถ่าย |
+| 4 | ส่ง TASK_008 ให้ Claude Code ทำส่วน A (สเปก `tasks/TASK_008_quick_reply_buttons.md`) | Human → Claude Code | สเปกเขียนแล้ว 12 ธ.ค. · ต้อง commit สเปกขึ้น main ก่อน |
+| 5 | น้ำเสียงบอท (แข็งไป) — **ขั้น 1:** เพิ่มแถวในแท็บ ข้อมูลร้าน เช่น `น้ำเสียงการตอบ` · **ขั้น 2:** ลอง OpenAI ผ่าน env: `DEFAULT_OPENAI_API_KEY` (key ใหม่) + `AI_PROVIDER_ORDER=openai,groq,gemini` + `OPENAI_MODELS` = รุ่นที่บัญชีใช้ได้ · เทียบด้วยชุดข้อความทดสอบเดียวกัน · ไม่พอใจค่อยทำ TASK_007 (Claude) | Human | ยังไม่เริ่ม · ลองหลัง TASK_008 เพื่อไม่ให้ปนกันตอนทดสอบปุ่ม |
+| 6 | ถ่ายคลิป TikTok 1–5 (หลัง TASK_008) — ก่อนอัด: ปล่อย service หลับ 15 นาที หรือใช้บัญชี LINE อื่น (บอทจำชื่อลูกค้าจากการทดสอบ) · ซ่อนคอลัมน์ J · ปลุกด้วย `/health/default` · จองและยกเลิกให้จบตอน service ยังตื่น · คลิปยกเลิกมีขั้น "ยืนยัน" เพิ่ม | Human | ยังไม่ถ่าย |
 
 ## Backlog (เรียงตามลำดับ)
 | Task | งาน | เหตุผล / เงื่อนไข |
 | --- | --- | --- |
+| TASK_008 | ปุ่ม Quick Reply: `✅ ยืนยันจอง`/`✏️ แก้ไข` ตอนสรุปการจอง · `✅ ยืนยันยกเลิก`/`↩️ ไม่ยกเลิก` ตอนถามยกเลิก — สเปก `tasks/TASK_008_quick_reply_buttons.md` | **ทำก่อนถ่ายคลิป** · แตะ `ai_agent.py` + `main.py` · กับดัก: ปุ่มยกเลิกต้องส่ง `ยืนยัน` (คำว่า "ยกเลิก" อยู่ในคำปฏิเสธ) · `ไม่ยกเลิก` ตอนนี้ไหลไปถึง AI ⇒ ต้องตอบข้อความคงที่แทน |
 | TASK_006 | ตามเก็บงาน production readiness (commit ที่ push เข้า main ตรง 12 ธ.ค. ไม่มีสเปก): **1)** README + HANDOFF บันทึก env ใหม่ `MESSAGE_COALESCE_SEC`, `RESYNC_INTERVAL_SEC`, `PRUNE_INTERVAL_SEC`, `PENDING_DRAFT_TTL_MINUTES`, `MAX_USER_MSG_CHARS`, `MAX_HISTORY_CHARS`, `GROQ_MODELS`, `AI_BOOKING_TOOL`, `SHOP_OPEN_TIME`/`SHOP_CLOSE_TIME`, `{PREFIX}_APPS_SCRIPT_SECRET`, `{PREFIX}_ADMIN_API_KEY` · **2)** README ข้อ health: ต้องส่ง `X-Admin-Key` ถึงเห็นรายละเอียด · **3)** smoke test เส้นทางเครื่องมือจองคิวของ Gemini (`enable_booking_tool=True`) · **4)** ตัดสินใจเรื่องเอา `PRAGMA journal_mode=WAL` ออกจาก `db.py` (ไม่มีเหตุผลบันทึก) · **5)** `.env.example` คอมเมนต์ค่ารายร้านวางผิดที่ (อยู่เหนือ `MEDICAL_GUARD_MESSAGE` ซึ่งเป็นค่ารวม) | ไม่บล็อกคลิป · ให้ Claude Code ทำตามวงจรปกติ (สเปก → ส่วน A → อนุมัติ → branch → PR) |
+| TASK_005 | แก้ช่องโหว่ที่ TASK_002 สแกนเจอ: `aiohttp` (มากับ `line-bot-sdk`) · `starlette` (มากับ `fastapi`) · `python-dotenv` — ตารางใน HANDOFF §30 | ทำก่อน TASK_004 — ระบบคลินิกใช้ dependency ชุดเดียวกัน และอยู่บนเส้นทาง webhook · ต้อง bump `line-bot-sdk`/`fastapi` ⇒ เช็ก API เหมือน TASK_002 · smoke test ด้วย key จริงก่อน merge |
+| TASK_004 | นำงาน 001–003 + 005 (+ production readiness ถ้าผ่าน TASK_006) ไปใช้กับ `ai-chatbot-template` (ระบบคลินิกที่รันจริง) | ทำหลัง 005 · ระวัง: service คลินิกรัน 2 OA · **ก่อนเริ่ม:** เช็ก log Render คลินิกหา `Gemini fallback ... failed` · ตั้ง `GEMINI_MODELS` ของคลินิก · ต้องรู้แท็บ/คอลัมน์ชีตคลินิก (ดูคำถามเปิด) |
 | (Human) | ตั้ง `ADMIN_API_KEY` (สุ่มใหม่) บน Render Demo เพื่อดู `/health/default?ping=true` แบบเต็ม — คำสั่ง: `$k = Read-Host -Prompt "ADMIN_API_KEY"` แล้ว `Invoke-RestMethod -Uri "https://nailly-demo.onrender.com/health/default?ping=true" -Headers @{ "X-Admin-Key" = $k }` | ไม่ตั้ง = health แสดงแค่ `{"status":"ok"}` (ปลุก service ได้ แต่เช็กค่าตั้งไม่ได้) |
 | (Human · คลินิก) | OpenAI key ที่ revoke 12 ธ.ค. — ถ้าเป็นตัวเดียวกับของ service คลินิก: ใส่ key ใหม่ หรือเอา `openai` ออกจาก `AI_PROVIDER_ORDER` ของคลินิก | ไม่อย่างนั้นทุกข้อความลอง OpenAI ก่อนแล้วค่อยพัก 15 นาที |
 | (ระดับ 1) | ตั้ง `DEFAULT_ADMIN_IDS` = LINE userId ของ Human Lead **ใต้ Provider Next Brain** (พิมพ์ `/myid` ใน OA) | ตอนนี้ว่าง ⇒ แจ้งจอง/ยกเลิก/ส่งต่อแอดมิน/ลูกค้าส่งรูป ไม่มีใครได้รับ · ต้องมีก่อนให้คนนอกทดลอง |
@@ -27,8 +32,6 @@ Demo บน LINE ผ่านการทดสอบหลังงาน produ
 | (ยังไม่พิสูจน์) | ข้อความ `MEDICAL_GUARD_MESSAGE` ยังไม่เคยเห็นในแชตจริง — AI ปฏิเสธเองก่อน guard ทำงาน (ผลถูก) | ไม่ต้องแก้ · ถ้าจะพิสูจน์ ดู log หา guard medical |
 | (สังเกตจากทดสอบ) | ข้อความกำกวม/พิมพ์ผิด ("จิงคิว ต่ะ") → AI ใส่แท็กยกเลิก ตอบ "ไม่พบนัด" — ควรถามกลับ · ข้อความแรกตอนจองขอให้ระบุปี พ.ศ. (ทางการไป) · AI พิมพ์ตกหล่น ("วันสัป") · ใช้ "ฉัน" · ขอเวลาแน่นอนทั้งที่บอก "บ่ายสอง" | ไม่กระทบระดับ 1 (ขั้นยืนยันก่อนยกเลิกกันความเสียหายไว้แล้ว) · ลองแก้ที่ข้อมูลร้าน/FAQ ก่อน (สัญญาข้อ 5) · แตะ prompt ต้องขอ |
 | TASK_007 (เสนอ) | เพิ่ม Claude API เป็นผู้ให้บริการ AI ลำดับ 3 (`groq,gemini,claude`) — Human Lead มีเครดิตเหลือ | ยังไม่ตัดสินใจ · แตะ core (`ai_agent.py`, `config.py`) · เสียเงินต่อข้อความ ⇒ ใช้เป็นสำรองเท่านั้น · ห้ามวาง key จนโค้ดรองรับ |
-| TASK_005 | แก้ช่องโหว่ที่ TASK_002 สแกนเจอ: `aiohttp` (มากับ `line-bot-sdk`) · `starlette` (มากับ `fastapi`) · `python-dotenv` — ตารางใน HANDOFF §30 | ทำก่อน TASK_004 — ระบบคลินิกใช้ dependency ชุดเดียวกัน และอยู่บนเส้นทาง webhook · ต้อง bump `line-bot-sdk`/`fastapi` ⇒ เช็ก API เหมือน TASK_002 · smoke test ด้วย key จริงก่อน merge |
-| TASK_004 | นำงาน 001–003 + 005 (+ production readiness ถ้าผ่าน TASK_006) ไปใช้กับ `ai-chatbot-template` (ระบบคลินิกที่รันจริง) | ทำหลัง 005 · ระวัง: service คลินิกรัน 2 OA · **ก่อนเริ่ม:** เช็ก log Render คลินิกหา `Gemini fallback ... failed` · ตั้ง `GEMINI_MODELS` ของคลินิก · ต้องรู้แท็บ/คอลัมน์ชีตคลินิก (ดูคำถามเปิด) |
 | (ระดับ 2) | เวลาบริการอ่านจาก env หรือคอลัมน์ชีต แทน SQLite อย่างเดียว | ตัดออกจาก TASK_003 (11 ธ.ค.) · จำเป็นเมื่อร้านจริงอยู่บนเซิร์ฟเวอร์ที่ไม่มี Shell หรือดิสก์ถาวร · เปลี่ยนสัญญากับ Apps Script |
 | (ระดับ 2) | เลือกฐานข้อมูลสำหรับหลายร้าน: SQLite + Render เสียเงินพร้อมดิสก์ถาวร (แบบคลินิก) vs PostgreSQL แบบเสียเงิน | แยกออกจาก TASK_003 แล้ว (11 ธ.ค.) · ตัดสินใจตอนเข้าระดับ 2 เขียนเหตุผลเป็นเอกสารก่อน · ถ้าเลือก Postgres ต้องทำที่ template ก่อน |
 | (รอลูกค้า) | เลือกช่างรายคน | ร้านตัดผม (lead จาก Facebook) อาจต้องการ |
@@ -89,9 +92,11 @@ Demo บน LINE ผ่านการทดสอบหลังงาน produ
 - **เก็บงาน production readiness ไว้ ไม่ revert** (12 ธ.ค.) — เทสต์ผ่านและทดสอบบน LINE ผ่าน · ตามเก็บใน TASK_006 แทน
 - **ขีดฆ่าแถวที่ยกเลิกด้วยกฎจัดรูปแบบของชีต ไม่ใช่ให้สคริปต์ขีดตอนยกเลิก** (12 ธ.ค.) — คนในร้านแก้สถานะเองก็ขีด · เปลี่ยนกลับเส้นก็หาย · ไม่แตะเส้นทางจอง/ยกเลิก
 - **วาง `Code.gs` ใน Google ให้ตรงกับ repo เสมอ** (12 ธ.ค.) — โค้ดใน repo ต้องเป็นตัวที่รันจริง
+- **ถ่ายคลิปหลังมีปุ่มยืนยัน (TASK_008)** (12 ธ.ค.) — ปุ่มแบบ message action ส่งคำที่ระบบรู้จักอยู่แล้ว ไม่ใช้ postback
+- **แก้น้ำเสียงบอท: เริ่มจากชีต + ลอง OpenAI ผ่าน env ก่อน** (12 ธ.ค.) — ไม่แตะโค้ด · Claude API (TASK_007) เป็นทางถัดไปถ้ายังไม่พอใจ
 
 ## งานธุรกิจค้าง
-- [ ] ถ่ายคลิป TikTok 1–5 ตามเอกสาร "สคริปต์ TikTok 5 คลิปแรก" (คลิปยกเลิก: เพิ่มขั้นพิมพ์ "ยืนยัน")
+- [ ] ถ่ายคลิป TikTok 1–5 ตามเอกสาร "สคริปต์ TikTok 5 คลิปแรก" หลัง TASK_008 (คลิปจอง/ยกเลิก: โชว์การกดปุ่ม)
 - [ ] เติม `[ชื่อของคุณ]` และพื้นหลังในหน้า "เกี่ยวกับเรา" ของ nextbrainth.com (ทั้ง TH/EN)
 - [ ] เติม `[ ]` ใน `privacy.html` (ผู้ให้บริการ AI, เซิร์ฟเวอร์, ระยะเวลาเก็บข้อมูล) — ผู้ให้บริการ AI ตอนนี้: Groq (หลัก) + Google Gemini (สำรอง)
 - [ ] เช็กว่า nextbrainth.com อัปเดตแล้ว + ปุ่ม LINE เปิดหน้าเพิ่มเพื่อนถูกบัญชี
