@@ -660,6 +660,17 @@ def _ensure_draft(session_key) -> bool:
     recovered = _draft_from_text(model_text)
     if not recovered:
         return False
+    # Same normalization as a proposed draft, so the booking uid matches the
+    # saved row and the duplicate check catches it. A draft that does not pass
+    # is stored as before and left to _commit_booking.
+    try:
+        normalized, bad_field = _validate_propose_draft(recovered, shop_id=session_key[0])
+    except Exception as validate_err:
+        normalized, bad_field = None, type(validate_err).__name__
+    if normalized is not None:
+        recovered = normalized
+    else:
+        logger.warning("recovered draft not normalized field=%s", bad_field)
     try:
         PENDING_BOOKINGS[session_key] = recovered
     except Exception as store_err:
@@ -1188,6 +1199,48 @@ def _validate_propose_draft(draft: dict, shop_id: str = ""):
         return None, "ชื่อ"
 
     return validated.model_dump(), ""
+
+
+_MSG_ALREADY_BOOKED = "ยินดีค่ะ 😊 คิวของคุณบันทึกไว้เรียบร้อยแล้วนะคะ ถ้าต้องการแก้ไขหรือยกเลิก แจ้งได้เลยค่ะ"
+# Wider than the booking claim guard on purpose: a false hit only swaps the AI
+# text for _MSG_ALREADY_BOOKED, which is true at that point.
+_SAVED_CLAIM_IN_TEXT = re.compile(r"เรียบร้อย|สำเร็จ|(?:บันทึก|จอง|ลงคิว|ลงนัด)[^\n]{0,20}?แล้ว")
+# 9-10 digits starting with 0, with or without separators (mobile and landline)
+_PHONE_LIKE_IN_TEXT = re.compile(r"(?<!\d)0(?:" + _PHONE_SEP + r"[.]?\d){8,9}")
+
+
+def _already_saved(shop_id: str, user_id: str, draft: dict) -> bool:
+    """True when this exact booking has a row that is not cancelled.
+
+    draft must be normalized, so the uid equals the one claim_booking used.
+    A read failure returns False: it must never block a new booking.
+    """
+    try:
+        row = db.get_booking(db.make_booking_uid(shop_id, user_id, draft))
+        return bool(row) and row.get("status") != "cancelled"
+    except Exception as e:
+        logger.warning(f"[{shop_id}] saved booking check failed: {e!r}")
+        return False
+
+
+def _reply_when_already_saved(ai_text: str) -> str:
+    """What to send instead of a recap for a booking that is already saved.
+
+    The AI text is used only when it cannot mislead: not empty, no request to
+    confirm (there is no draft or button), no claim of having saved something,
+    and no phone number (a sign of a recap).
+    """
+    text = (ai_text or "").replace("**", "").strip()
+    compact = "".join(text.split())
+    if (
+        not text
+        or "ยืนยัน" in compact
+        or _guard_booking_claim_hit(compact)
+        or _SAVED_CLAIM_IN_TEXT.search(text)
+        or _PHONE_LIKE_IN_TEXT.search(text.translate(_THAI_DIGIT_TABLE))
+    ):
+        return _MSG_ALREADY_BOOKED
+    return text
 
 
 _MSG_CANCEL_ASK_TAIL = 'หากต้องการยกเลิกนัดนี้ กดปุ่ม "ยืนยันยกเลิก" ด้านล่าง หรือพิมพ์คำว่า "ยืนยัน" นะคะ'
@@ -2254,7 +2307,21 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
     if draft is not None:
         has_booking_action = True
         normalized_draft, bad_field = _validate_propose_draft(draft, shop_id=shop_id)
-        if normalized_draft is not None:
+        if normalized_draft is not None and await asyncio.to_thread(
+            _already_saved, shop_id, user_id, normalized_draft
+        ):
+            # No recap and no buttons: the reply goes on as a normal message
+            # (guards, handover, history without the draft tag).
+            uid = db.make_booking_uid(shop_id, user_id, normalized_draft)
+            logger.info(f"[{shop_id}] repropose skipped: booking already saved uid={uid[:8]}")
+            await _state_pop(PENDING_BOOKINGS, session_key, None)
+            has_booking_action = False
+            confirm_requested = False
+            visible = _strip_draft_tag(raw_text)
+            handover_tags = re.findall(r"\[HANDOVER:.*?\]", visible, flags=re.DOTALL)
+            visible = re.sub(r"\[HANDOVER:.*?\]", "", visible, flags=re.DOTALL)
+            raw_text = _reply_when_already_saved(visible) + "".join(handover_tags)
+        elif normalized_draft is not None:
             stored_draft = dict(normalized_draft)
             stored_draft["expires_at"] = _utc_stamp_minutes(PENDING_DRAFT_TTL_MINUTES)
             try:
