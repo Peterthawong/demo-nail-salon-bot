@@ -1,8 +1,11 @@
 import os
+import re
 from dotenv import load_dotenv
 from fastapi import HTTPException
 
 load_dotenv()
+
+_SHOP_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 
 def _to_bool(val: str | None, default: bool = False) -> bool:
@@ -113,7 +116,10 @@ def inspect_shop_env(shop_id: str) -> dict:
 
 
 def get_shop_config(shop_id: str) -> dict:
-    prefix = shop_id.strip().upper()
+    clean_id = (shop_id or "").strip()
+    if not _SHOP_ID_RE.match(clean_id):
+        raise HTTPException(status_code=400, detail="Invalid shop_id")
+    prefix = clean_id.upper()
     line_token = _first_env(f"{prefix}_LINE_CHANNEL_ACCESS_TOKEN", f"{prefix}_LINE_TOKEN")
     line_secret = _first_env(f"{prefix}_LINE_CHANNEL_SECRET", f"{prefix}_LINE_SECRET")
 
@@ -144,8 +150,10 @@ def get_shop_config(shop_id: str) -> dict:
         "ai_api_key": ai_api_key,
         "models": models_list,
         "apps_script_url": _first_env(f"{prefix}_APPS_SCRIPT_URL"),
+        "apps_script_secret": _first_env(f"{prefix}_APPS_SCRIPT_SECRET", "APPS_SCRIPT_SECRET"),
         "static_knowledge": os.getenv(f"{prefix}_STATIC_KNOWLEDGE", ""),
         "admin_ids": [uid.strip() for uid in os.getenv(f"{prefix}_ADMIN_IDS", "").split(",") if uid.strip()],
+        "admin_api_key": _first_env(f"{prefix}_ADMIN_API_KEY"),
 
         # Feature Flags ตามแพ็กเกจ (4,900 / 7,900 / 11,900)
         "enable_sheets": _to_bool(os.getenv(f"{prefix}_ENABLE_SHEETS"), True),

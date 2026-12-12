@@ -128,43 +128,46 @@ const post = (ctx, obj) => ctx.doPost({ postData: { contents: typeof obj === 'st
 
 // ---------- POST create ----------
 {
-  const ctx = makeContext({ sheets: demoBook() });
+  const ctx = makeContext({ secret: 's3cret', sheets: demoBook() });
   const q = ctx.__book['คิว'];
-  check('C1 create returns SUCCESS', post(ctx, bookingPayload()) === 'SUCCESS');
+  check('C1 create returns SUCCESS', post(ctx, bookingPayload({ secret: 's3cret' })) === 'SUCCESS');
   const row = q.rows[1];
   check('C2 one row added', q.rows.length === 2);
   check('C3 columns mapped', row[1] === 'สมหญิง ทดสอบ' && row[2] === '0812345678' && row[3] === 'ทาสีเจลมือ (สีพื้น)'
     && row[4] === '2026-12-10' && row[5] === '14:00' && row[7] === 'จองแล้ว' && row[8] === 'uid-aaa' && row[9] === 'Utest0001');
   check('C4 row formatted as plain text before write', q.formats.some(f => f.row === 2 && f.f === '@'));
-  check('C5 same uid again → SUCCESS, no new row', post(ctx, bookingPayload()) === 'SUCCESS' && q.rows.length === 2);
-  check('C6 different uid → second row', post(ctx, bookingPayload({ booking_uid: 'uid-bbb' })) === 'SUCCESS' && q.rows.length === 3);
-  check('C7 action "create" explicit works', post(ctx, bookingPayload({ booking_uid: 'uid-ccc', action: 'create' })) === 'SUCCESS' && q.rows.length === 4);
-  post(ctx, bookingPayload({ booking_uid: 'uid-ddd', note: '=HYPERLINK("http://x")', customer_name: '+66 test' }));
+  check('C5 same uid again → SUCCESS, no new row', post(ctx, bookingPayload({ secret: 's3cret' })) === 'SUCCESS' && q.rows.length === 2);
+  check('C6 different uid → second row', post(ctx, bookingPayload({ secret: 's3cret', booking_uid: 'uid-bbb' })) === 'SUCCESS' && q.rows.length === 3);
+  check('C7 action "create" explicit works', post(ctx, bookingPayload({ secret: 's3cret', booking_uid: 'uid-ccc', action: 'create' })) === 'SUCCESS' && q.rows.length === 4);
+  post(ctx, bookingPayload({ secret: 's3cret', booking_uid: 'uid-ddd', note: '=HYPERLINK("http://x")', customer_name: '+66 test', service_name: '-cmd' }));
   const inj = q.rows[q.rows.length - 1];
-  check('C8 formula text (=...) is escaped', inj[6].startsWith("'="));
-  check('C8b non-formula text (+66, -) kept as is', inj[1] === '+66 test' && q.rows[1][6] === '-');
-  post(ctx, bookingPayload({ booking_uid: 'uid-eee', note: 'x'.repeat(1000) }));
+  check('C8 formula text (=, +, -...) is escaped', inj[6].startsWith("'=") && inj[1].startsWith("'+") && inj[3].startsWith("'-"));
+  check('C8b bare dash note kept as -', q.rows[1][6] === '-');
+  post(ctx, bookingPayload({ secret: 's3cret', booking_uid: 'uid-eee', note: 'x'.repeat(1000) }));
   check('C9 long field truncated to 300', q.rows[q.rows.length - 1][6].length === 300);
   check('C10 lock released after every POST', ctx.__released === 6);
 }
 
-// ---------- POST cancel ----------
+// ---------- POST cancel & re-book ----------
 {
-  const ctx = makeContext({ sheets: demoBook() });
+  const ctx = makeContext({ secret: 's3cret', sheets: demoBook() });
   const q = ctx.__book['คิว'];
-  post(ctx, bookingPayload());
-  post(ctx, bookingPayload({ booking_uid: 'uid-bbb' }));
-  check('X1 cancel existing → SUCCESS', post(ctx, bookingPayload({ action: 'cancel' })) === 'SUCCESS');
+  post(ctx, bookingPayload({ secret: 's3cret' }));
+  post(ctx, bookingPayload({ secret: 's3cret', booking_uid: 'uid-bbb' }));
+  check('X1 cancel existing → SUCCESS', post(ctx, bookingPayload({ secret: 's3cret', action: 'cancel' })) === 'SUCCESS');
   check('X2 status changed only on matching row', q.rows[1][7] === 'ยกเลิกแล้ว' && q.rows[2][7] === 'จองแล้ว');
   check('X3 cancel adds no new row', q.rows.length === 3);
-  check('X4 cancel again → SUCCESS (idempotent)', post(ctx, bookingPayload({ action: 'cancel' })) === 'SUCCESS');
-  check('X5 unknown uid → NOT_FOUND', post(ctx, bookingPayload({ action: 'cancel', booking_uid: 'nope' })) === 'NOT_FOUND');
-  check('X6 no uid → NOT_FOUND', post(ctx, bookingPayload({ action: 'cancel', booking_uid: '' })) === 'NOT_FOUND');
-  check('X7 action CANCEL (case) works', post(ctx, bookingPayload({ action: 'CANCEL', booking_uid: 'uid-bbb' })) === 'SUCCESS' && q.rows[2][7] === 'ยกเลิกแล้ว');
+  check('X4 cancel again → SUCCESS (idempotent)', post(ctx, bookingPayload({ secret: 's3cret', action: 'cancel' })) === 'SUCCESS');
+  check('X5 unknown uid → NOT_FOUND', post(ctx, bookingPayload({ secret: 's3cret', action: 'cancel', booking_uid: 'nope' })) === 'NOT_FOUND');
+  check('X6 no uid → NOT_FOUND', post(ctx, bookingPayload({ secret: 's3cret', action: 'cancel', booking_uid: '' })) === 'NOT_FOUND');
+  check('X7 action CANCEL (case) works', post(ctx, bookingPayload({ secret: 's3cret', action: 'CANCEL', booking_uid: 'uid-bbb' })) === 'SUCCESS' && q.rows[2][7] === 'ยกเลิกแล้ว');
+  check('X8 re-book cancelled uid reactivates row', post(ctx, bookingPayload({ secret: 's3cret', booking_uid: 'uid-aaa' })) === 'SUCCESS' && q.rows.length === 3 && q.rows[1][7] === 'จองแล้ว');
 }
 
 // ---------- secret / errors ----------
 {
+  const unsetCtx = makeContext({ secret: '', sheets: demoBook() });
+  check('S0 unset script secret fails closed -> UNAUTHORIZED', post(unsetCtx, bookingPayload()) === 'UNAUTHORIZED');
   const ctx = makeContext({ secret: 's3cret', sheets: demoBook() });
   const q = ctx.__book['คิว'];
   check('S1 missing secret → UNAUTHORIZED', post(ctx, bookingPayload()) === 'UNAUTHORIZED' && q.rows.length === 1);
@@ -173,8 +176,8 @@ const post = (ctx, obj) => ctx.doPost({ postData: { contents: typeof obj === 'st
   check('S4 secret not written to sheet', !JSON.stringify(q.rows).includes('s3cret'));
   check('E1 invalid JSON → ERROR', post(ctx, '{not json') === 'ERROR');
   check('E2 unknown action → ERROR', post(ctx, bookingPayload({ secret: 's3cret', action: 'book' })) === 'ERROR');
-  const noQueue = makeContext({ sheets: {} });
-  check('E3 missing คิว tab → ERROR (not SUCCESS)', post(noQueue, bookingPayload()) === 'ERROR');
+  const noQueue = makeContext({ secret: 's3cret', sheets: {} });
+  check('E3 missing คิว tab → ERROR (not SUCCESS)', post(noQueue, bookingPayload({ secret: 's3cret' })) === 'ERROR');
 }
 
 // ---------- setupSheets ----------

@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS kv_state (
     PRIMARY KEY (namespace, key)
 );
 
+CREATE TABLE IF NOT EXISTS processed_events (
+    shop_id    TEXT NOT NULL,
+    event_id   TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (shop_id, event_id)
+);
+CREATE INDEX IF NOT EXISTS idx_processed_events_created ON processed_events (created_at);
+
 CREATE TABLE IF NOT EXISTS appointment_commits (
     commit_id        TEXT PRIMARY KEY NOT NULL,
     parent_commit_id TEXT REFERENCES appointment_commits(commit_id)
@@ -138,7 +146,6 @@ def _connect(write_lock: bool = False):
     conn = sqlite3.connect(str(DB_PATH), timeout=10.0)
     conn.row_factory = sqlite3.Row
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys = ON")
         if write_lock:
             conn.execute("BEGIN IMMEDIATE")
@@ -374,6 +381,39 @@ def list_pending(shop_id: str, limit: int = 50) -> list:
         return [dict(row) for row in rows]
 
 
+def list_all_pending(limit: int = 20, max_attempts: int = 10) -> list:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM bookings WHERE status = 'pending_sync' AND attempts < ?"
+            " ORDER BY created_at LIMIT ?",
+            (int(max_attempts), int(limit)),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def list_shop_services(shop_id: str) -> list[str]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT service_name FROM services WHERE shop_id = ? ORDER BY service_name",
+            (str(shop_id).lower(),),
+        ).fetchall()
+        return [str(row["service_name"]) for row in rows]
+
+
+def claim_webhook_event(shop_id: str, event_id: str) -> bool:
+    """Atomically claim (shop_id, event_id). Returns True if new, False if duplicate."""
+    clean_id = (event_id or "").strip()
+    if not clean_id:
+        return True
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _connect(write_lock=True) as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO processed_events (shop_id, event_id, created_at) VALUES (?, ?, ?)",
+            (str(shop_id).lower(), clean_id, now),
+        )
+        return (cur.rowcount or 0) == 1
+
+
 def pending_count(shop_id: str) -> int:
     with _connect() as conn:
         row = conn.execute(
@@ -495,18 +535,29 @@ class SqliteDict:
             conn.execute("DELETE FROM kv_state WHERE namespace = ?", (self.namespace,))
 
 
-def prune_state(chat_days: int = 30, pending_days: int = 7) -> int:
+def prune_state(chat_days: int = 30, pending_days: int = 7, event_days: int = 7) -> int:
     """Drop stale state rows so the database file does not grow forever."""
     removed = 0
     now = datetime.now(timezone.utc)
-    with _connect() as conn:
-        for namespace, days in (("chat_history", chat_days), ("pending_booking", pending_days)):
+    with _connect(write_lock=True) as conn:
+        for namespace, days in (
+            ("chat_history", chat_days),
+            ("pending_booking", pending_days),
+            ("pending_cancel", pending_days),
+            ("slot_blocked", pending_days),
+        ):
             cutoff = (now - timedelta(days=days)).isoformat(timespec="seconds")
             cur = conn.execute(
                 "DELETE FROM kv_state WHERE namespace = ? AND updated_at < ?",
                 (namespace, cutoff),
             )
             removed += cur.rowcount or 0
+        event_cutoff = (now - timedelta(days=event_days)).isoformat(timespec="seconds")
+        cur = conn.execute(
+            "DELETE FROM processed_events WHERE created_at < ?",
+            (event_cutoff,),
+        )
+        removed += cur.rowcount or 0
         stale_keys = []
         for row in conn.execute(
             "SELECT key, value FROM kv_state WHERE namespace = 'customer_profile'"
@@ -564,7 +615,7 @@ def append_commit(
     key = idempotency_key or hashlib.sha256(
         "|".join([str(stream_id), str(action), digest]).encode("utf-8")
     ).hexdigest()
-    with _connect() as conn:
+    with _connect(write_lock=True) as conn:
         seen = conn.execute(
             "SELECT commit_id FROM appointment_commits WHERE idempotency_key = ?",
             (key,),
@@ -641,6 +692,19 @@ def stream_id_for(shop_id: str, user_id: str) -> str:
     return stream_id
 
 
+def get_upcoming_booking(shop_id: str, user_id: str, today: str = "") -> dict | None:
+    """Return the nearest future non-cancelled booking of this user, or None."""
+    day = (today or "").strip() or datetime.now(_THAI_TZ).date().isoformat()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM bookings WHERE shop_id = ? AND user_id = ?"
+            " AND status != 'cancelled' AND booking_date >= ?"
+            " ORDER BY booking_date, booking_time LIMIT 1",
+            (str(shop_id).lower(), str(user_id), day),
+        ).fetchone()
+        return dict(row) if row else None
+
+
 def cancel_booking(shop_id: str, user_id: str, today: str = "") -> dict | None:
     """Cancel the nearest future booking of this user.
 
@@ -649,7 +713,7 @@ def cancel_booking(shop_id: str, user_id: str, today: str = "") -> dict | None:
     ledger and the sheet can be reconciled; _slot_taken ignores them.
     """
     day = (today or "").strip() or datetime.now(_THAI_TZ).date().isoformat()
-    with _connect() as conn:
+    with _connect(write_lock=True) as conn:
         row = conn.execute(
             "SELECT * FROM bookings WHERE shop_id = ? AND user_id = ?"
             " AND status != 'cancelled' AND booking_date >= ?"

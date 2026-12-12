@@ -4,7 +4,16 @@ import json
 import os
 import httpx
 
+from shop_env import shop_setting
+
 logger = logging.getLogger(__name__)
+
+
+def _apps_script_secret(shop_id: str) -> str:
+    for candidate in shop_setting(shop_id, "APPS_SCRIPT_SECRET"):
+        if candidate:
+            return candidate
+    return ""
 
 async def get_shop_knowledge(shop_id: str, apps_script_url: str, raise_on_error: bool = False) -> str:
     # Fresh fetch every call; single-layer cache lives in ai_agent.py
@@ -72,7 +81,7 @@ def save_booking_to_sheets(
     }
     if booking_uid:
         payload["booking_uid"] = booking_uid
-    _secret = os.environ.get("APPS_SCRIPT_SECRET", "")
+    _secret = _apps_script_secret(shop_id)
     if _secret:
         payload["secret"] = _secret
 
@@ -137,7 +146,7 @@ def cancel_booking_in_sheets(
     }
     if booking_uid:
         payload["booking_uid"] = booking_uid
-    _secret = os.environ.get("APPS_SCRIPT_SECRET", "")
+    _secret = _apps_script_secret(shop_id)
     if _secret:
         payload["secret"] = _secret
 

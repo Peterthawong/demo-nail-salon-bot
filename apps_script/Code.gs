@@ -103,7 +103,7 @@ function doPost(e) {
   if (!data || typeof data !== 'object') return text_('ERROR');
 
   var expected = PropertiesService.getScriptProperties().getProperty('APPS_SCRIPT_SECRET') || '';
-  if (expected && data.secret !== expected) return text_('UNAUTHORIZED');
+  if (!expected || !constantTimeEquals_(str_(data.secret), expected)) return text_('UNAUTHORIZED');
 
   var lock = LockService.getScriptLock();
   try {
@@ -128,8 +128,6 @@ function createBooking_(data) {
   var sheet = queueSheet_();
   var uid = str_(data.booking_uid);
 
-  if (uid && findRowByUid_(sheet, uid) > 0) return 'SUCCESS';  // ส่งซ้ำ (retry/resync) ไม่เพิ่มแถว
-
   var row = [
     Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss'),
     pick_(data, ['customer_name', 'patient_name']),
@@ -142,6 +140,19 @@ function createBooking_(data) {
     uid,
     pick_(data, ['user_id'])
   ].map(safeCell_);
+
+  if (uid) {
+    var existingRow = findRowByUid_(sheet, uid);
+    if (existingRow > 0) {
+      var existingStatus = str_(sheet.getRange(existingRow, Q_STATUS + 1).getValues()[0][0]);
+      if (existingStatus !== STATUS_CANCELLED) return 'SUCCESS';  // ส่งซ้ำ (retry/resync) ไม่เพิ่มแถว
+      // เคยยกเลิกไว้แล้วกลับมาจองซ้ำด้วย uid เดิม → เปิดคิวกลับมาเป็นจองแล้ว
+      var reopenTarget = sheet.getRange(existingRow, 1, 1, row.length);
+      reopenTarget.setNumberFormat('@');
+      reopenTarget.setValues([row]);
+      return 'SUCCESS';
+    }
+  }
 
   var target = sheet.getRange(sheet.getLastRow() + 1, 1, 1, row.length);
   target.setNumberFormat('@');  // เก็บเป็นข้อความ: เบอร์ขึ้นต้น 0 / วันที่ ISO ไม่ถูกแปลง
@@ -216,12 +227,31 @@ function str_(v) {
 }
 
 /**
- * ตัดความยาว และกันข้อความจากแชตถูกตีความเป็นสูตร
- * Google Sheets ขึ้นต้นสูตรด้วย = เท่านั้น · แถวคิวตั้งรูปแบบเป็นข้อความ (@) แล้ว ⇒ + - ไม่ถูกแปลงเป็นตัวเลข
+ * ตัดความยาว และกันข้อความจากแชตถูกตีความเป็นสูตร (CSV/Spreadsheet formula injection)
  */
 function safeCell_(v) {
   var s = str_(v).slice(0, MAX_FIELD_LENGTH);
-  return s.charAt(0) === '=' ? "'" + s : s;
+  if (!s) return s;
+  var ch = s.charAt(0);
+  if (ch === '=' || ch === '+' || ch === '@' || ch === '\t' || ch === '\r') {
+    return "'" + s;
+  }
+  if (ch === '-' && s.length > 1) {
+    return "'" + s;
+  }
+  return s;
+}
+
+function constantTimeEquals_(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  var diff = a.length ^ b.length;
+  var len = Math.max(a.length, b.length);
+  for (var i = 0; i < len; i++) {
+    var ca = i < a.length ? a.charCodeAt(i) : 0;
+    var cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= (ca ^ cb);
+  }
+  return diff === 0;
 }
 
 function formatPrice_(v) {

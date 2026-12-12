@@ -17,9 +17,15 @@ db.append_commit("sV", "ai", "U1", "RESCHEDULE", {"a": 2}, prev_state={"a": 1})
 ai_agent._SHADOW_COMMITS_COUNTER["ok"] = 3
 ai_agent._SHADOW_COMMITS_COUNTER["error"] = 1
 
+from starlette.requests import Request
 import main
 
 RESULTS = []
+
+
+def make_req(key=""):
+    headers = [(b"x-admin-key", key.encode("utf-8"))] if key else []
+    return Request({"type": "http", "method": "GET", "path": "/health/default", "headers": headers, "client": ("testclient", 1), "query_string": b""})
 
 
 def check(label, ok, detail=""):
@@ -44,6 +50,9 @@ root = logging.getLogger()
 root.addHandler(grab)
 root.setLevel(logging.INFO)
 
+unauth_res = asyncio.run(main.shop_health("default", ping=True, request=make_req()))
+check("health: unauthenticated returns minimal ok only", unauth_res == {"status": "ok", "shop_id": "default"}, unauth_res)
+
 res = asyncio.run(main.shop_health("default"))
 check("health: shadow enabled", res.get("shadow_commits_enabled") == 1, res.get("shadow_commits_enabled"))
 check("health: shadow ok", res.get("shadow_commits_ok") == 3, res.get("shadow_commits_ok"))
@@ -62,6 +71,9 @@ os.environ["KNOWLEDGE_CACHE_TTL"] = "60"
 os.environ["DEFAULT_KNOWLEDGE_CACHE_TTL"] = "0"
 os.environ["DEFAULT_SERVICE_MINUTES"] = "45"
 os.environ["MEDICAL_GUARD_MESSAGE"] = MSG
+
+unauth_res = asyncio.run(main.shop_health("default", ping=True, request=make_req()))
+check("health: unauthenticated returns minimal ok only", unauth_res == {"status": "ok", "shop_id": "default"}, unauth_res)
 
 res = asyncio.run(main.shop_health("default"))
 st = res.get("settings") or {}

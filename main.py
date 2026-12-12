@@ -5,6 +5,7 @@ import logging
 import os
 import secrets
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, Response
@@ -18,7 +19,7 @@ from linebot.v3.messaging import (
     PushMessageRequest,
     TextMessage
 )
-from linebot.v3.webhooks import MessageEvent, TextMessageContent
+from linebot.v3.webhooks import ImageMessageContent, MessageEvent, TextMessageContent
 import db
 import ai_agent
 from shop_env import shop_setting
@@ -31,7 +32,110 @@ from ai_agent import ask_shop_ai, clear_knowledge_cache
 setup_logging()
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Multi-Tenant AI Chatbot Engine")
+MESSAGE_COALESCE_SEC = float(os.getenv("MESSAGE_COALESCE_SEC", "1.0"))
+RESYNC_INTERVAL_SEC = float(os.getenv("RESYNC_INTERVAL_SEC", "60"))
+PRUNE_INTERVAL_SEC = float(os.getenv("PRUNE_INTERVAL_SEC", "3600"))
+
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+_USER_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+_COALESCE_BUFFERS: dict[tuple[str, str], dict] = {}
+_MAINTENANCE_TASKS: list[asyncio.Task] = []
+
+
+def _track_task(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+    return task
+
+
+def _get_user_lock(shop_id: str, user_id: str) -> asyncio.Lock:
+    key = (shop_id, user_id)
+    lock = _USER_LOCKS.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _USER_LOCKS[key] = lock
+    return lock
+
+
+async def _resync_pending_once() -> None:
+    try:
+        rows = await asyncio.to_thread(db.list_all_pending, 20, 10)
+    except Exception as exc:
+        logger.error("background resync list failed: %r", exc)
+        return
+    for row in rows:
+        shop_id = row.get("shop_id", "")
+        uid = row.get("booking_uid", "")
+        try:
+            shop_config = get_shop_config(shop_id)
+        except Exception:
+            continue
+        if not shop_config.get("apps_script_url"):
+            continue
+        try:
+            ok = await asyncio.wait_for(
+                asyncio.to_thread(
+                    save_booking_to_sheets,
+                    apps_script_url=shop_config["apps_script_url"],
+                    customer_name=row["customer_name"],
+                    phone=row["phone"],
+                    service_name=row["service_name"],
+                    booking_date=row["booking_date"],
+                    booking_time=row["booking_time"],
+                    note=row["note"],
+                    user_id=row["user_id"],
+                    shop_id=shop_id,
+                    shop_name=shop_config.get("shop_name", ""),
+                    booking_uid=uid,
+                ),
+                timeout=BOOKING_SAVE_TIMEOUT,
+            )
+        except Exception as exc:
+            await asyncio.to_thread(db.mark_failed, uid, f"auto-resync: {type(exc).__name__}")
+            continue
+        if ok:
+            await asyncio.to_thread(db.mark_synced, uid)
+            logger.info("[%s] background resync synced uid=%s", shop_id, uid[:8])
+        else:
+            await asyncio.to_thread(db.mark_failed, uid, "auto-resync returned false")
+
+
+async def _resync_loop() -> None:
+    while True:
+        await asyncio.sleep(max(5.0, RESYNC_INTERVAL_SEC))
+        await _resync_pending_once()
+
+
+async def _prune_loop() -> None:
+    while True:
+        await asyncio.sleep(max(60.0, PRUNE_INTERVAL_SEC))
+        try:
+            removed = await asyncio.to_thread(db.prune_state)
+            _prune_rate_buckets(time.time())
+            logger.info("periodic prune removed %d stale rows", removed)
+        except Exception as exc:
+            logger.error("periodic prune failed: %r", exc)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await log_shops_on_startup()
+    if RESYNC_INTERVAL_SEC > 0:
+        _MAINTENANCE_TASKS.append(asyncio.create_task(_resync_loop()))
+    if PRUNE_INTERVAL_SEC > 0:
+        _MAINTENANCE_TASKS.append(asyncio.create_task(_prune_loop()))
+    try:
+        yield
+    finally:
+        for task in _MAINTENANCE_TASKS:
+            task.cancel()
+        _MAINTENANCE_TASKS.clear()
+        if _BACKGROUND_TASKS:
+            await asyncio.wait(list(_BACKGROUND_TASKS), timeout=15.0)
+
+
+app = FastAPI(title="Multi-Tenant AI Chatbot Engine", lifespan=lifespan)
 
 PUSH_COUNTER = {}
 RATE_USER_PER_MIN = int(os.getenv("RATE_USER_PER_MIN", "15"))
@@ -76,6 +180,9 @@ def _prune_rate_buckets(now: float) -> None:
         stale = [k for k, v in bucket.items() if v[0] != window]
         for k in stale:
             bucket.pop(k, None)
+    stale_notice = [k for k, ts in _RATE_NOTICE_TS.items() if now - ts > RATE_NOTICE_INTERVAL * 2]
+    for k in stale_notice:
+        _RATE_NOTICE_TS.pop(k, None)
 
 
 PENDING_ALERT_TS = {}
@@ -110,50 +217,18 @@ async def unhandled_error_handler(request: Request, exc: Exception):
     path = request.url.path
     logger.exception("unhandled error on %s", path)
 
-    parts = [p for p in path.split("/") if p]
-    shop_id = parts[1] if len(parts) >= 2 and parts[0] == "bot" else ""
+    if not getattr(request.state, "line_verified", False):
+        return JSONResponse(status_code=500, content={"status": "error"})
 
-    shop_config = None
-    if shop_id:
-        try:
-            shop_config = get_shop_config(shop_id)
-        except Exception:
-            shop_config = None
-
-    reply_token = ""
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    if isinstance(body, dict):
-        for event in body.get("events", []):
-            if isinstance(event, dict) and event.get("replyToken"):
-                reply_token = event["replyToken"]
-                break
-
-    reply_sent = False
-    if shop_config and reply_token:
-        try:
-            line_config = Configuration(access_token=shop_config["line_token"])
-            async with AsyncApiClient(line_config) as api_client:
-                api = AsyncMessagingApi(api_client)
-                await api.reply_message(
-                    ReplyMessageRequest(
-                        reply_token=reply_token,
-                        messages=[TextMessage(text=SYSTEM_ERROR_REPLY)],
-                    )
-                )
-            reply_sent = True
-            logger.info("[%s] sent system-error reply to customer", shop_id)
-        except Exception as reply_exc:
-            logger.error("[%s] failed to send system-error reply: %r", shop_id, reply_exc)
+    shop_config = getattr(request.state, "shop_config", None)
+    shop_id = shop_config.get("shop_id", "") if isinstance(shop_config, dict) else ""
 
     if shop_config and os.getenv("ALERT_ON_ERROR", "true").strip().lower() in ("true", "1", "yes", "on"):
         await _notify_admins_of_failure(shop_config, "webhook " + path, exc)
 
     return JSONResponse(
         status_code=200,
-        content={"status": "handled", "reply_sent": reply_sent, "shop_id": shop_id},
+        content={"status": "handled", "reply_sent": False, "shop_id": shop_id},
     )
 
 
@@ -167,9 +242,7 @@ async def _maybe_alert_pending(config, error_text: str) -> None:
         return
 
     try:
-        import db
-
-        count = db.pending_count(shop_id)
+        count = await asyncio.to_thread(db.pending_count, shop_id)
     except Exception as exc:
         logger.error("[%s] cannot read pending count: %r", shop_id, exc)
         return
@@ -198,27 +271,47 @@ async def _maybe_alert_pending(config, error_text: str) -> None:
         logger.error("[%s] pending alert failed: %r", shop_id, exc)
 
 
-def _require_admin_key(request: Request) -> None:
-    """Reject admin calls unless ADMIN_API_KEY matches. Fails closed when unset."""
-    if not ADMIN_API_KEY:
+def _expected_admin_keys(shop_id: str = "") -> list[str]:
+    keys = []
+    if ADMIN_API_KEY:
+        keys.append(ADMIN_API_KEY)
+    if shop_id:
+        per_shop, _ = shop_setting(shop_id, "ADMIN_API_KEY")
+        if per_shop and per_shop not in keys:
+            keys.append(per_shop)
+    return keys
+
+
+def _has_admin_access(request: Request, shop_id: str = "") -> bool:
+    expected = _expected_admin_keys(shop_id)
+    if not expected:
+        return False
+    provided = request.headers.get("X-Admin-Key", "")
+    return any(secrets.compare_digest(provided, key) for key in expected)
+
+
+def _require_admin_key(request: Request, shop_id: str = "") -> None:
+    """Reject admin calls unless ADMIN_API_KEY or <SHOP>_ADMIN_API_KEY matches. Fails closed."""
+    expected = _expected_admin_keys(shop_id)
+    if not expected:
         logger.warning("admin endpoint called but ADMIN_API_KEY is not set")
         raise HTTPException(status_code=403, detail="admin endpoints disabled: set ADMIN_API_KEY")
     provided = request.headers.get("X-Admin-Key", "")
-    if not secrets.compare_digest(provided, ADMIN_API_KEY):
+    if not any(secrets.compare_digest(provided, key) for key in expected):
         logger.warning("admin endpoint rejected: bad key from %s", request.client.host if request.client else "?")
         raise HTTPException(status_code=401, detail="invalid admin key")
 
 
 @app.post("/admin/{shop_id}/resync")
 async def resync_pending(shop_id: str, request: Request, limit: int = 20):
-    _require_admin_key(request)
+    _require_admin_key(request, shop_id)
     try:
         shop_config = get_shop_config(shop_id)
     except HTTPException as exc:
         raise exc
 
     try:
-        rows = db.list_pending(shop_id.lower(), limit=limit)
+        rows = await asyncio.to_thread(db.list_pending, shop_id.lower(), limit)
     except Exception as exc:
         logger.error("[%s] resync: cannot read pending %r", shop_id, exc)
         return JSONResponse(status_code=500, content={"error": "db unavailable"})
@@ -259,13 +352,14 @@ async def resync_pending(shop_id: str, request: Request, limit: int = 20):
             if len(details) < 5:
                 details.append({"uid": uid[:8], "error": "save returned false"})
 
+    remaining = await asyncio.to_thread(db.pending_count, shop_id.lower())
     logger.info("[%s] resync done: %d synced, %d failed", shop_id, synced, failed)
     return {
         "shop_id": shop_id.lower(),
         "attempted": len(rows),
         "synced": synced,
         "failed": failed,
-        "remaining": db.pending_count(shop_id.lower()),
+        "remaining": remaining,
         "details": details,
     }
 
@@ -281,6 +375,15 @@ CSV_BOOKING_FIELDS = (
 )
 
 
+def _safe_csv_cell(value) -> str:
+    text = "" if value is None else str(value)
+    if not text:
+        return text
+    if text[0] in ("=", "+", "@", "\t", "\r") or (text[0] == "-" and len(text) > 1):
+        return "'" + text
+    return text
+
+
 @app.get("/admin/{shop_id}/bookings")
 async def admin_bookings(
     shop_id: str,
@@ -288,7 +391,7 @@ async def admin_bookings(
     include_cancelled: bool = False,
     limit: int = 200,
 ):
-    _require_admin_key(request)
+    _require_admin_key(request, shop_id)
     rows = await asyncio.to_thread(
         db.list_bookings, shop_id, include_cancelled, limit
     )
@@ -302,7 +405,7 @@ async def admin_bookings_csv(
     include_cancelled: bool = False,
     limit: int = 200,
 ):
-    _require_admin_key(request)
+    _require_admin_key(request, shop_id)
     rows = await asyncio.to_thread(
         db.list_bookings, shop_id, include_cancelled, limit
     )
@@ -310,7 +413,7 @@ async def admin_bookings_csv(
     writer = csv.DictWriter(buffer, fieldnames=CSV_BOOKING_FIELDS, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
-        writer.writerow({name: row.get(name, "") for name in CSV_BOOKING_FIELDS})
+        writer.writerow({name: _safe_csv_cell(row.get(name, "")) for name in CSV_BOOKING_FIELDS})
     return Response(
         content="\ufeff" + buffer.getvalue(),
         media_type="text/csv; charset=utf-8",
@@ -401,10 +504,13 @@ def _effective_settings(shop_id: str) -> dict:
 
 
 @app.get("/health/{shop_id}")
-async def shop_health(shop_id: str, ping: bool = False):
+async def shop_health(shop_id: str, ping: bool = False, request: Request = None):
+    if request is not None and not _has_admin_access(request, shop_id):
+        return {"status": "ok", "shop_id": shop_id.lower()}
+
     info = inspect_shop_env(shop_id)
     try:
-        pending_sync = db.pending_count(shop_id)
+        pending_sync = await asyncio.to_thread(db.pending_count, shop_id)
     except Exception:
         pending_sync = -1
     try:
@@ -414,7 +520,7 @@ async def shop_health(shop_id: str, ping: bool = False):
     except Exception:
         shadow_on, shadow_ok, shadow_err = -1, -1, -1
     try:
-        commits_total = db.commit_count()
+        commits_total = await asyncio.to_thread(db.commit_count)
     except Exception:
         commits_total = -1
     result = {
@@ -430,10 +536,10 @@ async def shop_health(shop_id: str, ping: bool = False):
         "shadow_commits_ok": shadow_ok,
         "shadow_commits_error": shadow_err,
         "commits_total": commits_total,
-        "admin_auth": "enabled" if ADMIN_API_KEY else "disabled",
+        "admin_auth": "enabled" if _expected_admin_keys(shop_id) else "disabled",
         "configured": False,
     }
-    result["settings"] = _effective_settings(shop_id)
+    result["settings"] = await asyncio.to_thread(_effective_settings, shop_id)
 
     shop_config = None
     try:
@@ -488,7 +594,6 @@ async def shop_health(shop_id: str, ping: bool = False):
     return result
 
 
-@app.on_event("startup")
 async def log_shops_on_startup():
     shops = discover_shop_ids()
     logger.info("=" * 64)
@@ -517,15 +622,173 @@ async def log_shops_on_startup():
         logger.error("shadow flag read failed: %r", exc)
     logger.info("shadow commits enabled=%s (env SHADOW_COMMITS)", _shadow_on)
     try:
-        logger.info("appointment_commits rows: %d", db.commit_count())
+        logger.info("appointment_commits rows: %d", await asyncio.to_thread(db.commit_count))
     except Exception as exc:
         logger.error("commit count failed: %r", exc)
 
     try:
-        removed = db.prune_state()
+        removed = await asyncio.to_thread(db.prune_state)
         logger.info("state pruned: %d stale rows", removed)
     except Exception as exc:
         logger.error("state prune failed: %r", exc)
+
+
+async def _reply_or_push(line_bot_api, shop_id: str, user_id: str, reply_token: str, text: str) -> None:
+    clean_text = (text or "").strip()
+    if not clean_text:
+        return
+    if reply_token:
+        try:
+            await line_bot_api.reply_message(
+                ReplyMessageRequest(
+                    reply_token=reply_token,
+                    messages=[TextMessage(text=clean_text)],
+                )
+            )
+            return
+        except Exception as reply_exc:
+            logger.warning("[%s] reply_message failed, falling back to push: %r", shop_id, reply_exc)
+    if user_id:
+        await line_bot_api.push_message(
+            PushMessageRequest(to=user_id, messages=[TextMessage(text=clean_text)])
+        )
+        PUSH_COUNTER[shop_id] = PUSH_COUNTER.get(shop_id, 0) + 1
+
+
+async def _send_quick_reply(config: dict, user_id: str, reply_token: str, text: str) -> None:
+    line_config = Configuration(access_token=config["line_token"])
+    try:
+        async with AsyncApiClient(line_config) as api_client:
+            line_bot_api = AsyncMessagingApi(api_client)
+            await _reply_or_push(line_bot_api, config["shop_id"], user_id, reply_token, text)
+    except Exception as exc:
+        logger.warning("[%s] quick reply failed: %r", config["shop_id"], exc)
+
+
+async def _process_non_text_event(config: dict, user_id: str, reply_token: str, message) -> None:
+    shop_id = config["shop_id"]
+    is_media = isinstance(message, ImageMessageContent) or type(message).__name__ in (
+        "ImageMessageContent",
+        "VideoMessageContent",
+        "AudioMessageContent",
+        "FileMessageContent",
+    )
+    line_config = Configuration(access_token=config["line_token"])
+    try:
+        async with AsyncApiClient(line_config) as api_client:
+            line_bot_api = AsyncMessagingApi(api_client)
+            if is_media:
+                reply_text = (
+                    "ได้รับไฟล์/รูปภาพเรียบร้อยแล้วค่ะ 🙏\n"
+                    "แอดมินกำลังตรวจสอบและจะรีบตอบกลับให้นะคะ หรือพิมพ์รายละเอียดที่ต้องการให้ช่วยเพิ่มเติมได้เลยค่ะ"
+                )
+                await _reply_or_push(line_bot_api, shop_id, user_id, reply_token, reply_text)
+                if config.get("admin_ids"):
+                    alert = (
+                        f"🖼️ [{config['shop_name']}] ลูกค้าส่งรูป/ไฟล์เข้ามาในแชต\n"
+                        f"ลูกค้า: {user_id}\n"
+                        "กรุณาเข้าตรวจสอบใน LINE OA ครับ"
+                    )
+                    for admin_id in config["admin_ids"]:
+                        try:
+                            await line_bot_api.push_message(
+                                PushMessageRequest(to=admin_id, messages=[TextMessage(text=alert)])
+                            )
+                            PUSH_COUNTER[shop_id] = PUSH_COUNTER.get(shop_id, 0) + 1
+                        except Exception as exc:
+                            logger.warning("[%s] non-text admin push failed: %r", shop_id, exc)
+            else:
+                reply_text = "สวัสดีค่ะ 🙏 หากต้องการสอบถามข้อมูลหรือจองคิว รบกวนพิมพ์เป็นข้อความได้เลยนะคะ"
+                await _reply_or_push(line_bot_api, shop_id, user_id, reply_token, reply_text)
+    except Exception as exc:
+        logger.warning("[%s] non-text event failed: %r", shop_id, exc)
+
+
+async def _process_user_text(config: dict, user_id: str, user_text: str, reply_token: str) -> None:
+    shop_id = config["shop_id"]
+    lock = _get_user_lock(shop_id, user_id)
+    async with lock:
+        line_config = Configuration(access_token=config["line_token"])
+        try:
+            reply_text, booking_alert, handover_alert = await ask_shop_ai(config, user_id, user_text)
+        except Exception as exc:
+            logger.exception("[%s] background ask_shop_ai failed", shop_id)
+            try:
+                async with AsyncApiClient(line_config) as api_client:
+                    await _reply_or_push(AsyncMessagingApi(api_client), shop_id, user_id, reply_token, SYSTEM_ERROR_REPLY)
+            except Exception as send_exc:
+                logger.error("[%s] failed sending error reply: %r", shop_id, send_exc)
+            if os.getenv("ALERT_ON_ERROR", "true").strip().lower() in ("true", "1", "yes", "on"):
+                await _notify_admins_of_failure(config, "background ask_shop_ai", exc)
+            return
+
+        try:
+            async with AsyncApiClient(line_config) as api_client:
+                line_bot_api = AsyncMessagingApi(api_client)
+                await _reply_or_push(line_bot_api, shop_id, user_id, reply_token, reply_text)
+
+                if booking_alert and config["admin_ids"]:
+                    if isinstance(booking_alert, tuple):
+                        alert_msg, pending_error = booking_alert
+                    else:
+                        alert_msg, pending_error = booking_alert, None
+                    for admin_id in config["admin_ids"]:
+                        try:
+                            await line_bot_api.push_message(
+                                PushMessageRequest(to=admin_id, messages=[TextMessage(text=alert_msg)])
+                            )
+                            PUSH_COUNTER[shop_id] = PUSH_COUNTER.get(shop_id, 0) + 1
+                        except Exception as e:
+                            logger.warning(f"Push booking alert failed: {e}")
+                    if pending_error:
+                        await _maybe_alert_pending(config, pending_error)
+
+                if handover_alert and config["admin_ids"]:
+                    handover_msg = (
+                        f"🙋‍♂️ [{config['shop_name']}] ลูกค้าขอติดต่อเจ้าหน้าที่\n"
+                        f"ข้อความล่าสุด: \"{user_text}\"\n"
+                        f"กรุณาเข้าตอบแชตลูกค้าใน LINE OA ครับ"
+                    )
+                    _alert_detail = str(handover_alert or "").strip()
+                    if _alert_detail:
+                        handover_msg = handover_msg + "\n\n" + _alert_detail
+                    for admin_id in config["admin_ids"]:
+                        try:
+                            await line_bot_api.push_message(
+                                PushMessageRequest(to=admin_id, messages=[TextMessage(text=handover_msg)])
+                            )
+                            PUSH_COUNTER[shop_id] = PUSH_COUNTER.get(shop_id, 0) + 1
+                        except Exception as e:
+                            logger.warning(f"Push handover alert failed: {e}")
+        except Exception as exc:
+            logger.exception("[%s] background LINE delivery failed", shop_id)
+
+
+async def _flush_coalesce_buffer(key: tuple[str, str], delay: float) -> None:
+    if delay > 0:
+        await asyncio.sleep(delay)
+    buf = _COALESCE_BUFFERS.pop(key, None)
+    if not buf:
+        return
+    combined_text = "\n".join(buf["texts"]).strip()
+    await _process_user_text(buf["config"], key[1], combined_text, buf["reply_token"])
+
+
+def _enqueue_user_message(config: dict, user_id: str, user_text: str, reply_token: str) -> None:
+    key = (config["shop_id"], user_id)
+    delay = max(0.0, MESSAGE_COALESCE_SEC)
+    if delay <= 0:
+        _track_task(_process_user_text(config, user_id, user_text, reply_token))
+        return
+    buf = _COALESCE_BUFFERS.get(key)
+    if buf is None:
+        buf = {"config": config, "texts": [user_text], "reply_token": reply_token}
+        _COALESCE_BUFFERS[key] = buf
+        _track_task(_flush_coalesce_buffer(key, delay))
+    else:
+        buf["texts"].append(user_text)
+        if reply_token:
+            buf["reply_token"] = reply_token
 
 
 @app.post("/bot/{shop_id}/webhook")
@@ -533,7 +796,10 @@ async def line_webhook(shop_id: str, request: Request):
     config = get_shop_config(shop_id)
     signature = request.headers.get("X-Line-Signature", "")
     body = await request.body()
-    body_text = body.decode("utf-8")
+    try:
+        body_text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid UTF-8 payload")
 
     parser = WebhookParser(config["line_secret"])
     try:
@@ -541,105 +807,70 @@ async def line_webhook(shop_id: str, request: Request):
     except InvalidSignatureError:
         raise HTTPException(status_code=400, detail="Invalid signature")
 
-    line_config = Configuration(access_token=config["line_token"])
+    request.state.line_verified = True
+    request.state.shop_config = config
 
-    async with AsyncApiClient(line_config) as api_client:
-        line_bot_api = AsyncMessagingApi(api_client)
+    for event in events:
+        if not isinstance(event, MessageEvent):
+            continue
 
-        for event in events:
-            if not isinstance(event, MessageEvent) or not isinstance(event.message, TextMessageContent):
+        source_type = getattr(event.source, "type", "")
+        user_id = getattr(event.source, "user_id", None)
+        if source_type != "user" or not user_id:
+            logger.info("[%s] ignored non-1on1 or anonymous source type=%s", config["shop_id"], source_type)
+            continue
+
+        event_id = getattr(event, "webhook_event_id", None) or getattr(event.message, "id", None)
+        if event_id:
+            claimed = await asyncio.to_thread(db.claim_webhook_event, config["shop_id"], str(event_id))
+            if not claimed:
+                logger.info("[%s] duplicate webhook event skipped", config["shop_id"])
                 continue
 
-            user_id = event.source.user_id
-            user_text = event.message.text.strip()
+        if not isinstance(event.message, TextMessageContent):
+            _track_task(_process_non_text_event(config, user_id, event.reply_token, event.message))
+            continue
 
+        user_text = (event.message.text or "").strip()
+        if not user_text:
+            continue
 
-            # คำสั่งเช็ก User ID สำหรับเจ้าของร้าน
-            if user_text.lower() == "/myid":
-                await line_bot_api.reply_message(
-                    ReplyMessageRequest(
-                        reply_token=event.reply_token,
-                        messages=[TextMessage(text=f"รหัสรับการแจ้งเตือน (User ID) ของคุณคือ:\n{user_id}\n\n(คัดลอกรหัสนี้ส่งให้ผู้ดูแลระบบเพื่อเปิดรับการแจ้งเตือนได้เลยครับ)")]
-                    )
-                )
-                continue
-
-            # Admin only: /refresh clears knowledge cache so sheet edits show up instantly
-            if user_text in ("/refresh", "/reload") and user_id in config["admin_ids"]:
-                cleared = clear_knowledge_cache(config["shop_id"])
-                await line_bot_api.reply_message(
-                    ReplyMessageRequest(
-                        reply_token=event.reply_token,
-                        messages=[TextMessage(text=f"🔄 ล้างแคชข้อมูลร้านแล้ว {cleared} รายการ\nข้อความถัดไปจะดึงข้อมูลใหม่จาก Google Sheets ครับ")]
-                    )
-                )
-                continue
-
-            now_ts = time.time()
-            _prune_rate_buckets(now_ts)
-            allowed_user, retry_after = _rate_allow(_USER_HITS, f"{config['shop_id']}|{user_id}", RATE_USER_PER_MIN, now_ts)
-            allowed_shop, retry_after_shop = _rate_allow(_SHOP_HITS, config["shop_id"], RATE_SHOP_PER_MIN, now_ts)
-            if not allowed_user or not allowed_shop:
-                wait_s = max(retry_after, retry_after_shop)
-                logger.warning(
-                    "[%s] rate limited user=%s user_ok=%s shop_ok=%s",
-                    config["shop_id"], user_id, allowed_user, allowed_shop,
-                )
-                if _should_notify_rate(config["shop_id"], user_id, now_ts):
-                    try:
-                        await line_bot_api.reply_message(
-                            ReplyMessageRequest(
-                                reply_token=event.reply_token,
-                                messages=[TextMessage(text=_MSG_RATE_LIMITED)],
-                            )
-                        )
-                    except Exception as exc:
-                        logger.warning("[%s] rate-limit notice failed: %r", config["shop_id"], exc)
-                continue
-            # ประมวลผลคำตอบด้วย AI
-            reply_text, booking_alert, handover_alert = await ask_shop_ai(config, user_id, user_text)
-
-            await line_bot_api.reply_message(
-                ReplyMessageRequest(
-                    reply_token=event.reply_token,
-                    messages=[TextMessage(text=reply_text.strip())]
+        if user_text.lower() == "/myid":
+            _track_task(
+                _send_quick_reply(
+                    config,
+                    user_id,
+                    event.reply_token,
+                    f"รหัสรับการแจ้งเตือน (User ID) ของคุณคือ:\n{user_id}\n\n(คัดลอกรหัสนี้ส่งให้ผู้ดูแลระบบเพื่อเปิดรับการแจ้งเตือนได้เลยครับ)",
                 )
             )
+            continue
 
-            # แจ้งเตือนแอดมินเมื่อมีการจองคิวใหม่
-            if booking_alert and config["admin_ids"]:
-                if isinstance(booking_alert, tuple):
-                    alert_msg, pending_error = booking_alert
-                else:
-                    alert_msg, pending_error = booking_alert, None
-                for admin_id in config["admin_ids"]:
-                    try:
-                        await line_bot_api.push_message(
-                            PushMessageRequest(to=admin_id, messages=[TextMessage(text=alert_msg)])
-                        )
-                        PUSH_COUNTER[config["shop_id"]] = PUSH_COUNTER.get(config["shop_id"], 0) + 1
-                    except Exception as e:
-                        logger.warning(f"Push booking alert failed: {e}")
-                if pending_error:
-                    await _maybe_alert_pending(config, pending_error)
-
-            # แจ้งเตือนแอดมินเมื่อบอทส่งต่อเคส
-            if handover_alert and config["admin_ids"]:
-                handover_msg = (
-                    f"🙋‍♂️ [{config['shop_name']}] ลูกค้าขอติดต่อเจ้าหน้าที่\n"
-                    f"ข้อความล่าสุด: \"{user_text}\"\n"
-                    f"กรุณาเข้าตอบแชตลูกค้าใน LINE OA ครับ"
+        if user_text in ("/refresh", "/reload") and user_id in config["admin_ids"]:
+            cleared = clear_knowledge_cache(config["shop_id"])
+            _track_task(
+                _send_quick_reply(
+                    config,
+                    user_id,
+                    event.reply_token,
+                    f"🔄 ล้างแคชข้อมูลร้านแล้ว {cleared} รายการ\nข้อความถัดไปจะดึงข้อมูลใหม่จาก Google Sheets ครับ",
                 )
-                _alert_detail = str(handover_alert or "").strip()
-                if _alert_detail:
-                    handover_msg = handover_msg + "\n\n" + _alert_detail
-                for admin_id in config["admin_ids"]:
-                    try:
-                        await line_bot_api.push_message(
-                            PushMessageRequest(to=admin_id, messages=[TextMessage(text=handover_msg)])
-                        )
-                        PUSH_COUNTER[config["shop_id"]] = PUSH_COUNTER.get(config["shop_id"], 0) + 1
-                    except Exception as e:
-                        logger.warning(f"Push handover alert failed: {e}")
+            )
+            continue
+
+        now_ts = time.time()
+        _prune_rate_buckets(now_ts)
+        allowed_user, _ = _rate_allow(_USER_HITS, f"{config['shop_id']}|{user_id}", RATE_USER_PER_MIN, now_ts)
+        allowed_shop, _ = _rate_allow(_SHOP_HITS, config["shop_id"], RATE_SHOP_PER_MIN, now_ts)
+        if not allowed_user or not allowed_shop:
+            logger.warning(
+                "[%s] rate limited user=%s user_ok=%s shop_ok=%s",
+                config["shop_id"], user_id[:8], allowed_user, allowed_shop,
+            )
+            if _should_notify_rate(config["shop_id"], user_id, now_ts):
+                _track_task(_send_quick_reply(config, user_id, event.reply_token, _MSG_RATE_LIMITED))
+            continue
+
+        _enqueue_user_message(config, user_id, user_text, event.reply_token)
 
     return "OK"
