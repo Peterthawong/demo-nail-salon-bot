@@ -829,3 +829,22 @@ Env ใหม่ของ Demo: `APPS_SCRIPT_SECRET` (ต้องตรงก�
 - **ข้อจำกัด:** `/health/{shop_id}` ยังไม่แสดง `claude` ใน `providers` และเตือน "no AI provider key set" ผิดถ้าร้านมีแต่ key ของ Claude — `main.py` อยู่นอกขอบเขต TASK_007 ⇒ แก้ใน task ถัดไปที่แตะ `main.py` · ตอนนี้ยืนยันจาก log `answered by claude`
 - **ยังไม่พิสูจน์:** 400 เรื่องวงเงินที่ตั้งเอง (ไม่รู้รูปแบบ body จริง — ดู `error_type=` ใน log แล้วค่อยตัดสิน) · effort `low` เรียกเครื่องมือจองได้สม่ำเสมอกับ system prompt จริงที่ยาวหรือไม่ · พฤติกรรมบน LINE จริง
 - **smoke ต้องใช้ค่าเดียวกับเซิร์ฟเวอร์** (timeout/effort/max_tokens/รุ่น) — บทเรียนจาก smoke_gemini ที่ใช้ 30 วินาทีแต่เซิร์ฟเวอร์ใช้ 8 จึงไม่จับบั๊ก
+
+## TASK_009 — ไม่เสนอจองซ้ำเมื่อคิวเดียวกันบันทึกไปแล้ว
+
+กติกาการข้าม (`ai_agent.ask_shop_ai` หลังร่างผ่าน `_validate_propose_draft`):
+- `_already_saved(shop_id, user_id, draft)` = มีแถว uid เดียวกันใน `bookings` และ status ไม่ใช่ `cancelled`
+- เข้าเงื่อนไข → ไม่เก็บร่าง ไม่ส่งสรุป ไม่มีปุ่ม · ล้าง `PENDING_BOOKINGS` ของ session (รวมร่างคิวอื่นที่ยังรอยืนยัน) · log `repropose skipped: booking already saved uid=`
+- อ่าน DB ล้ม → ทำแบบเดิม (เก็บร่าง + สรุป) + log warning `saved booking check failed`
+- uid ไม่รวมหมายเหตุ ⇒ ขอแก้แค่หมายเหตุหลังบันทึกจะถูกข้ามด้วย
+
+ข้อความตอบ (`_reply_when_already_saved`): ใช้ข้อความ AI เฉพาะเมื่อไม่ว่าง และไม่มีคำว่า "ยืนยัน" ไม่มีคำที่บอกว่าบันทึก/จองแล้ว
+(รวม "เรียบร้อย", "สำเร็จ") และไม่มีตัวเลขแบบเบอร์โทร · นอกนั้นตอบ `_MSG_ALREADY_BOOKED` · แท็ก `[HANDOVER]` ยังแจ้งแอดมินตามเดิม
+
+ร่างที่กู้จากประวัติแชต (`_ensure_draft`): normalize ด้วย `_validate_propose_draft` ก่อนเก็บ เพื่อให้ uid ตรงกับแถวเดิม
+(ก่อนแก้: เบอร์มีขีดหรือชื่อมีช่องว่างในแท็กดิบ + พิมพ์ "โอเค" หลังบันทึก = แถวที่ 2) · normalize ไม่ผ่าน → เก็บแบบเดิม + log warning
+
+ข้อจำกัด:
+- Render Free: หลังหลับ DB ว่าง ⇒ การเช็กนี้ไม่ทำงานกับคิวเก่า · Apps Script กันแถวซ้ำได้เฉพาะเมื่อ uid ตรงกัน
+- แถวที่เคยบันทึกด้วยค่าดิบ (ก่อนแก้) มี uid ต่างจากค่า normalize ⇒ การเช็กจับไม่เจอ
+- พิมพ์ "โอเค"/"ยืนยัน" หลังบันทึก ยังได้ `_MSG_DUPLICATE_CUSTOMER` เหมือนเดิม
