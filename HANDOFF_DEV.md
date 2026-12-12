@@ -802,3 +802,30 @@ Env ใหม่ของ Demo: `APPS_SCRIPT_SECRET` (ต้องตรงก�
 4. ป้ายปุ่ม ≤ 20 ตัวอักษร · ข้อความที่ส่ง ≤ 300 (ข้อจำกัดของ LINE) · เทสต์ครอบแล้ว
 
 เทสต์: `python test_quick_reply.py` (mock LINE ทั้งหมด) · ยังไม่พิสูจน์: หน้าตาปุ่มบน LINE มือถือ/คอมจริง และ quick reply บน fallback push
+
+## TASK_007 — Claude เป็นผู้ให้บริการ AI + ตั้งลำดับ/รุ่นรายร้าน
+
+แก้: `config.py` (key/รุ่นรายร้าน) · `ai_agent.py` (`_provider_order`, `_call_claude`, `_cool_if_fatal` แขน 402) · ใหม่: `smoke_claude.py`, `test_claude_provider.py`
+
+ข้อเท็จจริงของ Claude API (ตรวจกับเอกสาร 12 ธ.ค. 2026 — URL ใน `reports/TASK_007.md`)
+- `POST https://api.anthropic.com/v1/messages` · headers `x-api-key`, `anthropic-version: 2026-10-21`, `content-type: application/json`
+- `system` เป็น field บนสุด · messages เป็น `user`/`assistant` เท่านั้น · เครื่องมือ `{name, description, input_schema}` · คำตอบเรียกเครื่องมือ = block `tool_use` `{id, name, input}` (`stop_reason: "tool_use"`)
+- **ห้ามส่ง `temperature` / `top_p` / `top_k`** — เวอร์ชัน 2026-10-21 ตอบ 400 ทุกรุ่น
+- effort อยู่ที่ `output_config.effort` (`low|medium|high|xhigh|max`) · thinking นับรวมใน `max_tokens` ⇒ ใช้ `max(AI_MAX_TOKENS, 2048)` · block `thinking` ถูกข้าม ใช้เฉพาะ `text` กับ `tool_use`
+- ไม่ส่ง `thinking` และไม่ส่ง `tool_choice`
+
+การพัก (cooldown) — ตัดสินจาก **status code เท่านั้น** ไม่ regex ข้อความ error
+| status | ผล |
+| --- | --- |
+| 401 / 403 / 404 | พักยาว `COOLDOWN_AUTH` (900 วินาที) |
+| 429 | พักสั้น `COOLDOWN_RATE` (60 วินาที) |
+| 402 | พักยาว (แขนใหม่ใน `_cool_if_fatal` — มีผลกับผู้ให้บริการอื่นด้วย แต่เฉพาะ status 402) |
+| 400 · 529 · 5xx · timeout | **ไม่พัก** แค่ไปรุ่น/ผู้ให้บริการถัดไป (400 ไม่พักเหมารวม เพราะจะกลบบั๊ก request ผิดรูปแบบ) |
+
+- log ของ `claude`: ชนิด exception + status + `error.type` เท่านั้น — ไม่ log key / headers / request / ข้อความลูกค้า (เทสต์ครอบแล้ว)
+- history ที่ส่งให้ Claude: รวม turn ติดกันที่ role เดียวกันด้วย `\n` · ตัด turn แรกที่ไม่ใช่ user · ข้าม turn ว่าง
+- `PROVIDER_ORDER` (อ่านตอน import) ยังอยู่เป็นค่าสำรอง · loop ใช้ `_provider_order(shop_id)` อ่านรายร้านทุกครั้ง
+- `ANTHROPIC_API_KEY` อยู่ใน `inspect_shop_env` (SET/MISSING) · **ไม่** เพิ่มใน `SHOP_ENV_SUFFIXES` (ไม่ใช้ค้นหาร้าน) · ไม่มี blocklist ซ่อน key ในโค้ด: health/log ไม่พิมพ์ค่า key
+- **ข้อจำกัด:** `/health/{shop_id}` ยังไม่แสดง `claude` ใน `providers` และเตือน "no AI provider key set" ผิดถ้าร้านมีแต่ key ของ Claude — `main.py` อยู่นอกขอบเขต TASK_007 ⇒ แก้ใน task ถัดไปที่แตะ `main.py` · ตอนนี้ยืนยันจาก log `answered by claude`
+- **ยังไม่พิสูจน์:** 400 เรื่องวงเงินที่ตั้งเอง (ไม่รู้รูปแบบ body จริง — ดู `error_type=` ใน log แล้วค่อยตัดสิน) · effort `low` เรียกเครื่องมือจองได้สม่ำเสมอกับ system prompt จริงที่ยาวหรือไม่ · พฤติกรรมบน LINE จริง
+- **smoke ต้องใช้ค่าเดียวกับเซิร์ฟเวอร์** (timeout/effort/max_tokens/รุ่น) — บทเรียนจาก smoke_gemini ที่ใช้ 30 วินาทีแต่เซิร์ฟเวอร์ใช้ 8 จึงไม่จับบั๊ก
