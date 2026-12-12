@@ -1173,6 +1173,12 @@ _MSG_CANCEL_ASK_TAIL = 'หากต้องการยกเลิกนั�
 _MSG_CANCEL_ASK_CONFIRM = 'พบรายการนัดหมายของคุณค่ะ:\n\n%(summary)s\n\n' + _MSG_CANCEL_ASK_TAIL
 
 
+_MSG_CANCEL_DECLINED = "ได้เลยค่ะ คิวเดิมของคุณยังอยู่นะคะ 🙏"
+# Compared with the whole message after _normalize_thai (which also drops
+# particles such as ค่ะ/นะ), so "ไม่ยกเลิกค่ะ" matches but "ขอเลื่อนได้ไหม" does not.
+_CANCEL_DECLINE_EXACT = {"ไม่ยกเลิก", "ไม่ต้องยกเลิก", "ยังไม่ยกเลิก", "ไม่", "ไม่แล้ว"}
+
+
 def confirm_buttons(reply_text: str) -> str:
     """Which LINE quick-reply buttons a reply needs: "booking", "cancel" or "".
 
@@ -1887,6 +1893,12 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
                 reply_text, cancel_alert = await _cancel_booking(config, session_key, user_id)
                 logger.info(f"[{shop_id}] Fast-path cancel handled in {time.time() - t0:.2f}s")
                 return reply_text, cancel_alert, None
+            elif _normalize_thai(clean_msg) in _CANCEL_DECLINE_EXACT:
+                await _state_pop(PENDING_CANCELS, session_key, None)
+                prior_history = await _state_get(CHAT_HISTORIES, session_key, []) or []
+                await _save_turn_history(session_key, prior_history, bounded_msg, _MSG_CANCEL_DECLINED)
+                logger.info(f"[{shop_id}] Fast-path cancel declined in {time.time() - t0:.2f}s")
+                return _MSG_CANCEL_DECLINED, None, None
             elif any(d in _normalize_thai(clean_msg) for d in _DENY_WORDS):
                 await _state_pop(PENDING_CANCELS, session_key, None)
 
