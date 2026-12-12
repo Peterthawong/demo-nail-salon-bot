@@ -4,29 +4,22 @@ Branch: `task-011-fast-path-history` · สเปก: `tasks/TASK_011_fast_path_
 
 ## สรุป
 
-- **ยังไม่พร้อม merge:** เทสต์เดิม `test_repropose_guard.py` ล้ม 3 ข้อ (exit 1) จากเงื่อนไขข้อ 3 ที่อนุมัติ · ยังไม่ได้แก้เทสต์เดิม รอ Human Lead ตัดสิน (ดูหัวข้อถัดไป)
-- โค้ดตามข้อ 1–4 ทำแล้ว · เทสต์ใหม่ `test_fast_path_history.py` ผ่าน
+- โค้ดตามข้อ 1–4 ทำแล้ว · เทสต์ทุกไฟล์ exit 0 หลังแก้เทสต์เดิม 1 ไฟล์ตามที่อนุมัติ (ดูหัวข้อถัดไป)
+- รอคนตรวจ (Claude อีก session) ก่อน merge
 - พิสูจน์ด้วยเทสต์บนเครื่องเท่านั้น **ยังไม่พิสูจน์บน LINE จริง**
 
-## ต้องตัดสินใจ: เทสต์เดิมขัดกับเงื่อนไขข้อ 3
+## เทสต์เดิมที่แก้ และข้อที่ส่วน A ประเมินผิด
+
+**ส่วน A ประเมินผิด** ว่า "ไม่ต้องแก้เทสต์เดิม" เพราะตอนนั้นลองกับ `_MSG_DUPLICATE_CUSTOMER`
+เมื่อเงื่อนไขอนุมัติเปลี่ยนเป็น `_MSG_ALREADY_BOOKED` ผมไม่ได้ลองซ้ำก่อนเขียนโค้ด จึงเพิ่งเจอตอนรันเทสต์หลังแก้
 
 `test_repropose_guard.py` หัวข้อ 9 ทำ จอง → "ยืนยัน" → "ยืนยัน" และคาดว่าครั้งที่สองได้ `_MSG_DUPLICATE_CUSTOMER`
-หลังแก้ ครั้งที่สองได้ `_MSG_ALREADY_BOOKED` ตามที่อนุมัติ
+หลังแก้โค้ด ครั้งที่สองได้ `_MSG_ALREADY_BOOKED` จึงล้ม 3 ข้อ (`history/*: duplicate reply`)
 
-- ข้อที่ล้ม: `history/dashed phone: duplicate reply`, `history/other date and time format: duplicate reply`, `history/all of them: duplicate reply`
-- ข้ออื่นในหัวข้อเดียวกัน (แถวเดียว · ไม่ยิงชีต · ไม่เรียก AI) ยังผ่าน
-- ส่วน A รายงานว่าไม่ต้องแก้เทสต์เดิม เพราะตอนนั้นลองกับ `_MSG_DUPLICATE_CUSTOMER` และผมไม่ได้รันซ้ำหลังเงื่อนไขเปลี่ยนก่อนเขียนโค้ด
+**ที่แก้ (Human Lead อนุมัติ):** patch `_record_commit_turn` เฉพาะตอน `book()` ใน loop หัวข้อ 9 พร้อมคอมเมนต์ 1 บรรทัด · assertion เดิมไม่เปลี่ยน
 
-**ข้อเสนอ:** เพิ่มการ patch ใน loop ของหัวข้อ 9 โดยไม่เปลี่ยน assertion
-
-```python
-    with patch.object(A, "_record_commit_turn"):  # history not saved: the raw tag stays latest
-        book(user, args)
-```
-
-- หัวข้อ 9 มีไว้ทดสอบว่าร่างที่กู้จากแท็กดิบไม่สร้างแถวที่ 2 · เส้นทางนั้นยังเกิดได้เมื่อบันทึกประวัติล้ม การ patch จึงคงการทดสอบเดิมไว้
-- ลองบนสำเนาใน scratchpad แล้ว: `TOTAL: 106 checks, 0 failed`
-- ทางเลือกอื่น: เปลี่ยนค่าที่คาดเป็น `_MSG_ALREADY_BOOKED` (บรรทัดเดียว แต่จะไม่เหลือการทดสอบการกู้ร่างผ่านแชต)
+**เหตุผล:** หัวข้อ 9 มีไว้ทดสอบว่าร่างที่กู้จากแท็กดิบไม่สร้างแถวที่ 2 · เส้นทางนั้นยังเกิดได้เมื่อบันทึกประวัติไม่สำเร็จ
+(แท็กดิบยังเป็นข้อความล่าสุด) การ patch จำลองกรณีนี้จึงคงการทดสอบเดิมไว้ · กรณีบันทึกสำเร็จอยู่ใน `test_fast_path_history.py`
 
 ## ส่วน A — ผลสำรวจ (ก่อนแก้ บน `main`)
 
@@ -114,7 +107,7 @@ Branch: `task-011-fast-path-history` · สเปก: `tasks/TASK_011_fast_path_
 - "ยืนยัน" ซ้ำ: เทียบคำตอบล่าสุดกับส่วนคงที่ของ `_MSG_OK_CUSTOMER` → `_MSG_ALREADY_BOOKED`
 - `_has_saved_booking_without_draft` + พารามิเตอร์ `claim_backed` ของ `_guard_risky_reply`
 
-ไม่ได้แตะ prompt, `db.py`, `main.py`, `config.py`, `sheets_service.py`, `shop_env.py`, `apps_script/`, `_commit_booking`, `_cancel_booking`, `claim_booking`, `confirm_buttons` และเทสต์เดิม
+ไม่ได้แตะ prompt, `db.py`, `main.py`, `config.py`, `sheets_service.py`, `shop_env.py`, `apps_script/`, `_commit_booking`, `_cancel_booking`, `claim_booking`, `confirm_buttons` และเทสต์เดิม ยกเว้น `test_repropose_guard.py` ตามที่อนุมัติ
 
 ## 1. `git show --stat` ทุก commit
 
@@ -138,6 +131,10 @@ docs(handoff): record fast-path history
 docs(readme): mention that booking and cancel results are remembered
  README.md | 1 +
  1 file changed, 1 insertion(+)
+
+test(ai_agent): keep the raw-tag recovery case in repropose guard tests
+ test_repropose_guard.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 ```
 
 commit ของรายงานนี้ดูด้วย `git log --stat -1`
@@ -170,12 +167,16 @@ commit ของรายงานนี้ดูด้วย `git log --stat -1
 | test_propose_booking.py | 0 | 0 |
 | test_propose_fix.py | 0 | 0 |
 | test_quick_reply.py | 0 | 0 |
-| test_repropose_guard.py | 0 | **1** |
+| test_repropose_guard.py | 0 | 0 |
 | test_retry_guard.py | 0 | 0 |
 | test_set_service.py | 0 | 0 |
 | test_sheets_contract.py | 0 | 0 |
 | test_shop_settings.py | 0 | 0 |
 | apps_script/test_code.js | 0 | 0 |
+
+คอลัมน์ "หลัง" รันใหม่ทุกไฟล์หลังแก้เทสต์เดิม · ก่อนแก้เทสต์เดิม `test_repropose_guard.py` ได้ exit 1
+
+`test_repropose_guard.py`: `TOTAL: 106 checks, 0 failed`
 
 `test_fast_path_history.py`: `TOTAL: 60 checks, 0 failed` · เมื่อรันกับโค้ด `main` ข้อเรื่องประวัติแชตล้ม แล้วสคริปต์หยุดด้วย `IndexError`
 
@@ -183,7 +184,7 @@ commit ของรายงานนี้ดูด้วย `git log --stat -1
 
 1. เส้นทาง `[BOOKING_CONFIRM]`, "ยืนยัน" ซ้ำ, เงื่อนไข "ไม่มีร่างรอยืนยัน", `README.md` — อนุมัติแล้ว
 2. **"ยืนยัน" ซ้ำตอบ `_MSG_ALREADY_BOOKED` เฉพาะเมื่อ `_looks_like_confirm` ผ่านด้วย** — เข้มกว่าที่อนุมัติ ไม่อย่างนั้น "ยืนยันยกเลิก" หลังจองจะได้คำตอบว่าคิวบันทึกแล้ว
-3. **เทสต์เดิมล้ม 1 ไฟล์** ตามหัวข้อ "ต้องตัดสินใจ"
+3. **แก้เทสต์เดิม `test_repropose_guard.py`** (สเปกห้ามแก้ถ้าไม่หยุดรายงานก่อน) — หยุดรายงานแล้ว และอนุมัติแล้ว
 
 ## 4. สิ่งที่ยังไม่พิสูจน์ และข้อจำกัด
 
@@ -197,7 +198,7 @@ commit ของรายงานนี้ดูด้วย `git log --stat -1
 
 ## สิ่งที่ Human Lead ต้องทำ
 
-ก่อน merge: ตัดสินเรื่องเทสต์เดิม
+ก่อน merge: ให้ Claude อีก session ตรวจ branch
 
 หลัง merge
 - ไม่มี env ใหม่ และไม่ต้องวาง `Code.gs` ใหม่
