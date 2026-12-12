@@ -271,7 +271,9 @@ for index, (label, over) in enumerate(VARIANTS):
     user = "u_hist%d" % index
     args = draft(booking_time="%02d:00" % (9 + index))
     args.update(over)
-    book(user, args)
+    # Simulate a failed history save: the raw tag stays the latest reply, so the draft is rebuilt from it.
+    with patch.object(A, "_record_commit_turn"):
+        book(user, args)
     check("history/%s: raw tag in history" % label, "BOOKING_DRAFT" in history_text(user), history_text(user))
     AI_CALLS.clear()
     reply, _, sheets = say(user, "ยืนยัน")
