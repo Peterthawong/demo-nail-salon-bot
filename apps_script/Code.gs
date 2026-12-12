@@ -9,7 +9,10 @@
  *   (บอทถือว่าสำเร็จเมื่อได้ SUCCESS ตรงทุกตัวอักษรเท่านั้น)
  *
  * secret: ตั้ง Script property ชื่อ APPS_SCRIPT_SECRET ให้ตรงกับ env APPS_SCRIPT_SECRET ของบอท
- *   ตั้งแล้ว = คำขอ POST ที่ secret ไม่ตรงได้ UNAUTHORIZED · ไม่ตั้ง = รับทุกคำขอ (ไม่แนะนำ)
+ *   **ต้องตั้ง** — secret ไม่ตรง หรือไม่ได้ตั้ง Script property = ทุกคำขอ POST ได้ UNAUTHORIZED
+ *
+ * แถวที่ยกเลิก: setupSheets สร้างกฎจัดรูปแบบตามเงื่อนไขให้ขีดฆ่าทั้งแถวเมื่อ สถานะ = ยกเลิกแล้ว
+ *   (ชีตเดิมรัน setupSheets ซ้ำได้ ไม่ลบข้อมูล และไม่สร้างกฎซ้ำ)
  *
  * วิธีติดตั้ง: apps_script/README.md
  */
@@ -34,6 +37,7 @@ var STATUS_BOOKED = 'จองแล้ว';
 var STATUS_CANCELLED = 'ยกเลิกแล้ว';
 
 var MAX_FIELD_LENGTH = 300;
+var CANCELLED_FONT_COLOR = '#9e9e9e';
 
 
 // ---------- GET: ข้อมูลร้าน ----------
@@ -198,6 +202,34 @@ function setupSheets() {
   });
   var queue = ss.getSheetByName(SHEET_QUEUE);
   queue.getRange(1, 1, queue.getMaxRows(), HEADERS[SHEET_QUEUE].length).setNumberFormat('@');
+  ensureCancelledStrike_(queue);
+}
+
+/**
+ * ขีดฆ่าทั้งแถวในแท็บ คิว เมื่อคอลัมน์ สถานะ เป็น "ยกเลิกแล้ว" (กฎจัดรูปแบบตามเงื่อนไข)
+ * ใช้กฎของชีตแทนการขีดตอนยกเลิก: แถวที่คนในร้านแก้สถานะเองก็ขีด และเปลี่ยนกลับเป็นจองแล้วเส้นก็หาย
+ * คืน true เมื่อเพิ่มกฎใหม่ · false เมื่อมีกฎเดิมอยู่แล้ว (รันซ้ำได้)
+ */
+function ensureCancelledStrike_(sheet) {
+  var formula = '=$' + String.fromCharCode(65 + Q_STATUS) + '2="' + STATUS_CANCELLED + '"';
+  var rules = sheet.getConditionalFormatRules();
+  for (var i = 0; i < rules.length; i++) {
+    var cond = rules[i].getBooleanCondition();
+    if (cond && cond.getCriteriaType() === SpreadsheetApp.BooleanCriteria.CUSTOM_FORMULA
+        && String(cond.getCriteriaValues()[0]) === formula) {
+      return false;
+    }
+  }
+  var range = sheet.getRange(2, 1, Math.max(1, sheet.getMaxRows() - 1), HEADERS[SHEET_QUEUE].length);
+  var rule = SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied(formula)
+    .setStrikethrough(true)
+    .setFontColor(CANCELLED_FONT_COLOR)
+    .setRanges([range])
+    .build();
+  rules.push(rule);
+  sheet.setConditionalFormatRules(rules);
+  return true;
 }
 
 

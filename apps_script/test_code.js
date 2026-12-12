@@ -18,6 +18,9 @@ function makeSheet(rows) {
     rows: rows.map(r => r.slice()),
     formats: [],
     frozen: 0,
+    cfRules: [],
+    getConditionalFormatRules() { return this.cfRules.slice(); },
+    setConditionalFormatRules(r) { this.cfRules = r.slice(); },
     getLastRow() { return this.rows.length; },
     getLastColumn() { return this.rows.reduce((m, r) => Math.max(m, r.length), 0); },
     getMaxRows() { return 1000; },
@@ -25,6 +28,7 @@ function makeSheet(rows) {
     getRange(row, col, numRows = 1, numCols = 1) {
       const sheet = this;
       return {
+        dims: { row, col, numRows, numCols },
         getValues() {
           const out = [];
           for (let i = 0; i < numRows; i++) {
@@ -55,6 +59,20 @@ function makeContext({ secret = '', sheets = {} } = {}) {
   const ctx = {
     console: { error() {}, log() {} },
     SpreadsheetApp: {
+      BooleanCriteria: { CUSTOM_FORMULA: 'CUSTOM_FORMULA' },
+      newConditionalFormatRule() {
+        const r = { formula: '', strike: false, color: '', ranges: [] };
+        const b = {
+          whenFormulaSatisfied(f) { r.formula = f; return b; },
+          setStrikethrough(v) { r.strike = v; return b; },
+          setFontColor(c) { r.color = c; return b; },
+          setRanges(rs) { r.ranges = rs; return b; },
+          build() {
+            return { ...r, getBooleanCondition: () => ({ getCriteriaType: () => 'CUSTOM_FORMULA', getCriteriaValues: () => [r.formula] }) };
+          },
+        };
+        return b;
+      },
       getActiveSpreadsheet() {
         return {
           getSheetByName: n => book[n] || null,
@@ -191,6 +209,14 @@ const post = (ctx, obj) => ctx.doPost({ postData: { contents: typeof obj === 'st
   const ctx2 = makeContext({ sheets: { 'ข้อมูลร้าน': before } });
   ctx2.setupSheets();
   check('U3 setup does not overwrite existing data', before.rows.length === 2 && before.rows[1][1] === 'X');
+  const rules = b['คิว'].cfRules;
+  check('U4 setup adds strike rule for cancelled rows', rules.length === 1 && rules[0].formula === '=$H2="ยกเลิกแล้ว"'
+    && rules[0].strike === true);
+  const d = rules.length === 1 && rules[0].ranges[0] && rules[0].ranges[0].dims;
+  check('U5 strike rule covers columns A-J from row 2 to the last row',
+    !!d && d.row === 2 && d.col === 1 && d.numCols === 10 && d.numRows === 999);
+  ctx.setupSheets();
+  check('U6 running setup again adds no duplicate rule', b['คิว'].cfRules.length === 1);
 }
 
 console.log(`TOTAL: ${total} checks, ${failed} failed`);
