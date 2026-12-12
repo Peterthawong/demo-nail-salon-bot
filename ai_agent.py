@@ -43,6 +43,27 @@ PROVIDER_ORDER = [
     if p.strip()
 ]
 
+KNOWN_PROVIDERS = ("openai", "groq", "gemini")
+
+
+def _parse_provider_list(raw: str) -> list[str]:
+    return [p.strip().lower() for p in (raw or "").split(",") if p.strip()]
+
+
+def _provider_order(shop_id: str) -> list[str]:
+    """Provider order for one shop. Read on every call, never cached.
+
+    Per-shop AI_PROVIDER_ORDER, then the server-wide one, then PROVIDER_ORDER
+    (the import-time default). A value with no known provider name is treated
+    as unset so a typo cannot leave the shop with no AI at all.
+    """
+    for raw in shop_setting(shop_id, "AI_PROVIDER_ORDER"):
+        order = _parse_provider_list(raw)
+        if any(p in KNOWN_PROVIDERS for p in order):
+            return order
+    return list(PROVIDER_ORDER)
+
+
 THAI_TZ = timezone(timedelta(hours=7))
 THAI_DAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"]
 THAI_MONTHS = [
@@ -1556,6 +1577,7 @@ async def _call_groq(
     shop_id: str,
     timeout_sec: float = 8.0,
     enable_booking_tool: bool = False,
+    models: list | None = None,
 ) -> str | None:
     messages = [{"role": "system", "content": system_instruction}]
     for msg in history:
@@ -1566,7 +1588,7 @@ async def _call_groq(
     use_tools = bool(enable_booking_tool) and _ai_booking_tool_enabled()
 
     async with httpx.AsyncClient(timeout=timeout_sec) as http_client:
-        for model in GROQ_PRIMARY_MODELS:
+        for model in (models or GROQ_PRIMARY_MODELS):
             try:
                 t0 = time.time()
                 request_body = {
@@ -1973,7 +1995,8 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
     openai_key = config.get("openai_api_key") or os.getenv("OPENAI_API_KEY", "").strip()
     gemini_key = config.get("ai_api_key") or ""
 
-    for provider in PROVIDER_ORDER:
+    provider_order = _provider_order(shop_id)
+    for provider in provider_order:
         pkey = groq_key if provider == "groq" else (openai_key if provider == "openai" else gemini_key)
         if not _provider_ready(provider, pkey):
             logger.info(f"[{shop_id}] provider={provider} skipped: cooling down")
@@ -2004,6 +2027,7 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
                 shop_id=shop_id,
                 timeout_sec=float(os.getenv("GROQ_TIMEOUT", "8")),
                 enable_booking_tool=bool(config.get("enable_booking")),
+                models=config.get("groq_models") or None,
             )
         elif provider == "gemini":
             raw_text = await _call_gemini_fallback(
@@ -2025,7 +2049,7 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
             break
 
     if not raw_text:
-        logger.error(f"[{shop_id}] ALL PROVIDERS FAILED order={PROVIDER_ORDER} " f"openai={'yes' if openai_key else 'no'} groq={'yes' if groq_key else 'no'} " f"gemini={'yes' if gemini_key else 'no'}")
+        logger.error(f"[{shop_id}] ALL PROVIDERS FAILED order={provider_order} " f"openai={'yes' if openai_key else 'no'} groq={'yes' if groq_key else 'no'} " f"gemini={'yes' if gemini_key else 'no'}")
         return "ขออภัยค่ะ ขณะนี้ระบบ AI มีผู้ใช้งานหนาแน่นชั่วคราว รบกวนพิมพ์ข้อความใหม่อีกครั้งในสักครู่นะคะ 🙏", None, None
 
     # 5. ดึงข้อมูลจากแท็กคำสั่งและลบแท็กทั้งหมดออกจากข้อความลูกค้า
