@@ -1,8 +1,8 @@
-# TASK 013 — ส่งออกและลบข้อมูลรายร้าน (ทำให้นโยบายความเป็นส่วนตัวเป็นจริง)
+# TASK 014 — ส่งออกและลบข้อมูลรายร้าน (ทำให้นโยบายความเป็นส่วนตัวเป็นจริง)
 
-สถานะ: **ร่าง — รอ Human Lead อนุมัติ** (ร่างโดย Claude แชต 13 ธ.ค. 2026 · ยังไม่อนุญาตให้แก้โค้ด)
+สถานะ: **ร่าง — รอ Human Lead อนุมัติ** (ร่างโดย Claude แชต 13 ธ.ค. 2026 · ยังไม่อนุญาตให้แก้โค้ด · เดิมชื่อ TASK_013 — เปลี่ยนเลขเพราะชนกับ TASK_013_cancel_intent_guard)
 เมื่ออนุมัติ: อนุญาตแก้ core **2 ไฟล์**: `db.py`, `main.py` + เพิ่มไฟล์เทสต์ใหม่ `test_shop_purge.py` · **ห้ามแตะ** prompt ของ AI, `ai_agent.py`, `config.py`, `sheets_service.py`, `shop_env.py`, `apps_script/`
-Repo: demo-nail-salon-bot · branch: `task-013-shop-data-lifecycle` แตกจาก `main` ล่าสุด
+Repo: demo-nail-salon-bot · branch: `task-014-shop-data-lifecycle` แตกจาก `main` ล่าสุด
 อ่านก่อนเริ่ม: `CLAUDE.md` · `PROJECT_CONTRACT.md` · `STATUS.md` · `HANDOFF_DEV.md` (ส่วน appointment_commits / ledger / admin endpoints) · ไฟล์นี้ทั้งไฟล์
 
 ทำทีละส่วน ส่งผลส่วน A แล้วหยุดรออนุมัติ
