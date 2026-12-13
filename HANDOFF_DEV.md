@@ -957,3 +957,41 @@ Remove-Item Env:ANTHROPIC_API_KEY
 ต้องได้ `TOTAL: 7 rounds, 0 failed`
 
 เทสต์: `python test_cancel_intent.py` · ยังไม่พิสูจน์กับ AI จริงและบน LINE จริง
+
+## TASK_014 — ลบข้อมูลรายร้าน (`db.purge_shop` · `POST /admin/{shop_id}/purge`)
+
+`db.purge_shop(shop_id, dry_run=True) -> dict`
+- คืน `{"bookings": n, "kv_state": {namespace: n}, "processed_events": n, "appointment_commits": n}`
+  (`kv_state` มีเฉพาะ namespace ที่มีแถว) · ลบจริงและมีแถวถูกลบ เพิ่ม `"vacuum": "ok" | "failed"`
+- `shop_id` ต้องตรง `[a-z0-9_-]{1,64}` หลังแปลงตัวเล็ก ไม่งั้น `ValueError` ก่อนแตะ DB
+- จับคู่ด้วย `lower(shop_id)` และ `lower(substr(key,1,n)) = shop|` — **ห้ามเปลี่ยนเป็น `LIKE`** (`_` เป็น wildcard
+  และ `shop_id` มี `_` ได้)
+- ลบจริงอยู่ในทรานแซกชันเดียว (`BEGIN IMMEDIATE`) error ใดก็ rollback ทั้งหมด
+
+ledger (ข้อยกเว้นเดียวของ PROJECT_CONTRACT ข้อ 2)
+- หาแถวผ่าน `kv_state` namespace `appointment_stream` ⇒ **ต้องลบ ledger ก่อน `kv_state`**
+- ปิด trigger เฉพาะเมื่อร้านมีแถว ledger · ลบทีละแถว `rowid` มากไปน้อย เพราะ `ON DELETE RESTRICT`
+  ทำให้ `DELETE` ทีเดียวล้มด้วย `FOREIGN KEY constraint failed`
+- SQL ของ trigger อยู่ใน `db._LEDGER_TRIGGERS` ใช้ร่วมกับ `SCHEMA` · สร้างกลับด้วย `conn.execute`
+  (ห้าม `executescript` เพราะ commit ให้เองกลางทรานแซกชัน)
+
+VACUUM
+- ลบแถวอย่างเดียว ชื่อ/เบอร์ยังค้างในไบต์ของไฟล์ (`secure_delete` อย่างเดียวก็ไม่พอ)
+- หลัง commit: `VACUUM` + `wal_checkpoint(TRUNCATE)` บน connection แยก · ล้มหรือ checkpoint busy = `failed`
+  การลบไม่ถูกย้อน · เรียก purge ซ้ำไม่รัน VACUUM ให้ (ไม่มีแถวถูกลบ)
+- Render snapshot ดิสก์วันละครั้งและเก็บ 7 วัน ข้อมูลที่ลบแล้วอาจอยู่ใน snapshot ได้ถึง 7 วัน
+  (ยังอยู่ในกรอบ 30 วันของ `privacy.html`)
+
+endpoint
+- `_require_admin_key` เดิม (401/403) · ไม่ส่ง `confirm` = dry-run · `confirm` ไม่ตรง `shop_id` ใน path = 400
+- ไม่เรียก `get_shop_config` จึงลบร้านที่ถอด env ของ LINE แล้วได้ · error ในการลบ = 500 ไม่มีอะไรถูกลบ
+- log 1 บรรทัดต่อการเรียก ขึ้นต้น `purge ` · ไม่มี PII
+
+ข้อจำกัด (ไม่ได้แก้):
+- ข้อความที่กำลังประมวลผล หรือ LINE redelivery หลัง purge เขียนข้อมูลกลับมาได้ (`processed_events` ถูกลบไปด้วย)
+- คิว `pending_sync` ที่ถูกลบจะไม่ถึงชีต
+- แถว ledger ที่ไม่มี mapping ใน `appointment_stream` ระบุร้านไม่ได้ จึงไม่ถูกลบ (ไม่คาดว่ามี)
+- log ของ Render ยังมี LINE userId จาก `ai_agent.py` (ความจำลูกค้า · กู้ร่าง · ยกเลิกไม่พบคิว) — นอก scope
+
+เทสต์: `python test_shop_purge.py` (stub `dotenv` · DB ชั่วคราว) · ยังไม่พิสูจน์บน Render จริง
+

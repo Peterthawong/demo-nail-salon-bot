@@ -118,6 +118,53 @@ uvicorn main:app --reload --port 8000
 | `GET /health/default` | ค่าตั้งของร้านครบไหม (แสดงแค่ SET/MISSING ไม่แสดงค่าจริง) และคิวที่ยังไม่ซิงก์ |
 | `GET /admin/default/bookings.csv` | ดาวน์โหลดรายการคิว (ต้องส่ง header `X-Admin-Key`) |
 | `POST /admin/default/resync` | ส่งคิวที่ค้างไปชีตอีกครั้ง (ต้องส่ง header `X-Admin-Key`) |
+| `POST /admin/default/purge` | ลบข้อมูลลูกค้าของร้าน (ค่าเริ่มต้นแค่นับ · ดูหัวข้อถัดไป) |
+
+## ลบข้อมูลรายร้าน (TASK_014)
+
+`POST /admin/{shop_id}/purge` ลบข้อมูลลูกค้าของร้านเดียวออกจากฐานข้อมูลของบอท: คิว (`bookings`) ·
+ประวัติแชต ร่างจอง และความจำลูกค้า (`kv_state`) · ตัวกันข้อความซ้ำ (`processed_events`) ·
+แถว `appointment_commits` ของร้านนั้นถ้ามี
+
+**ไม่ลบ:** `services` (ระยะเวลาบริการ) · Google Sheets (เป็นของร้าน) · log ของ Render · ข้อมูลของร้านอื่น
+
+ต้องตั้ง `ADMIN_API_KEY` หรือ `<PREFIX>_ADMIN_API_KEY` (เช่น `DEFAULT_ADMIN_API_KEY`) ก่อน ไม่ตั้ง = 403
+· `ADMIN_API_KEY` กลางลบได้ทุกร้าน
+
+```powershell
+$k = Read-Host -Prompt "ADMIN_API_KEY"
+$h = @{ "X-Admin-Key" = $k }
+$url = "https://<โดเมนของเซิร์ฟเวอร์>/admin/default/purge"
+
+# 1) dry-run: นับอย่างเดียว ไม่ลบ
+Invoke-RestMethod -Method Post -Uri $url -Headers $h | ConvertTo-Json -Depth 4
+
+# 2) ลบจริง: confirm ต้องตรงกับ shop_id ใน path ทุกตัวอักษร (ย้อนกลับไม่ได้)
+Invoke-RestMethod -Method Post -Uri "${url}?confirm=default" -Headers $h | ConvertTo-Json -Depth 4
+
+Remove-Variable k, h
+```
+
+- ผลลัพธ์: `{"shop_id", "dry_run", "counts"}` · ลบจริงและมีแถวถูกลบจะมี `vacuum` ด้วย
+- `vacuum: ok` = เขียนไฟล์ฐานข้อมูลใหม่แล้ว ค่าที่ลบไม่ค้างในไฟล์
+- `vacuum: failed` = **แถวถูกลบแล้ว** แต่ค่าเดิมอาจยังค้างในไฟล์ · การเรียกซ้ำไม่ช่วย (ไม่มีแถวให้ลบ จึงไม่รัน VACUUM)
+  ให้แจ้งคนดูแลโค้ด
+- Render ทำ snapshot ของดิสก์วันละครั้งและเก็บ 7 วัน ข้อมูลที่ลบแล้วอาจอยู่ใน snapshot ได้ถึง 7 วัน
+  (ยังอยู่ในกรอบ 30 วันของ `privacy.html`)
+
+### เมื่อร้านเลิกใช้บริการ
+
+1. ส่ง CSV ให้ร้าน: `GET /admin/{shop_id}/bookings.csv?include_cancelled=true&limit=1000`
+   (ได้สูงสุด 1000 แถว · ไฟล์มีชื่อและเบอร์ลูกค้า ห้ามบันทึกไว้ในโฟลเดอร์ repo)
+2. ปิด webhook ของร้านใน LINE Developers Console (ไม่งั้นข้อความใหม่หรือ redelivery สร้างข้อมูลกลับมา)
+3. รอ 30 วัน (ร้านขอลบทันทีก็ข้ามได้)
+4. dry-run แล้วดูจำนวน → purge → dry-run อีกครั้งต้องได้ 0 ทุกตาราง
+5. แจ้งร้านว่าลบแล้ว และ snapshot จะหมดอายุภายใน 7 วัน
+
+### ล้างข้อมูลทดสอบของ Demo ก่อนอัดคลิป
+
+ใช้ `shop_id=default` ตามคำสั่งข้างบน · ทำตอนไม่มีคนคุยกับบอท · แถวในชีตต้องลบเอง
+· คิวที่ยังไม่ซิงก์เข้าชีต (`pending_sync` ใน `/health/default`) จะหายไปเลย
 
 ## ตั้งระยะเวลาบริการ
 
