@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -27,6 +28,19 @@ def _resolve_db_path() -> Path:
 
 DB_PATH = _resolve_db_path()
 _READY = False
+
+_LEDGER_TRIGGERS = {
+    "appointment_commits_no_update": """CREATE TRIGGER IF NOT EXISTS appointment_commits_no_update
+BEFORE UPDATE ON appointment_commits
+BEGIN
+    SELECT RAISE(ABORT, 'appointment_commits is append-only: UPDATE not allowed');
+END""",
+    "appointment_commits_no_delete": """CREATE TRIGGER IF NOT EXISTS appointment_commits_no_delete
+BEFORE DELETE ON appointment_commits
+BEGIN
+    SELECT RAISE(ABORT, 'appointment_commits is append-only: DELETE not allowed');
+END""",
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS bookings (
@@ -97,18 +111,7 @@ CREATE TABLE IF NOT EXISTS appointment_commits (
     CONSTRAINT chk_rules_not_empty  CHECK (length(rules_version) > 0)
 );
 
-CREATE TRIGGER IF NOT EXISTS appointment_commits_no_update
-BEFORE UPDATE ON appointment_commits
-BEGIN
-    SELECT RAISE(ABORT, 'appointment_commits is append-only: UPDATE not allowed');
-END;
-
-CREATE TRIGGER IF NOT EXISTS appointment_commits_no_delete
-BEFORE DELETE ON appointment_commits
-BEGIN
-    SELECT RAISE(ABORT, 'appointment_commits is append-only: DELETE not allowed');
-END;
-
+""" + "".join(sql + ";\n\n" for sql in _LEDGER_TRIGGERS.values()) + """
 CREATE INDEX IF NOT EXISTS idx_commits_stream_ts
     ON appointment_commits(stream_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_commits_parent
@@ -772,3 +775,123 @@ def cancel_booking(shop_id: str, user_id: str, today: str = "") -> dict | None:
         out = dict(row)
         out["status"] = "cancelled"
         return out
+
+
+_PURGE_SHOP_ID_RE = re.compile(r"[a-z0-9_-]{1,64}")
+_VACUUM_TIMEOUT_SEC = 10.0
+
+
+def _purge_counts(conn, shop: str) -> tuple:
+    """Count one shop's rows. Returns (counts, ledger rowids newest first)."""
+    prefix = shop + "|"
+    kv = conn.execute(
+        "SELECT namespace, COUNT(*) FROM kv_state WHERE lower(substr(key, 1, ?)) = ?"
+        " GROUP BY namespace ORDER BY namespace",
+        (len(prefix), prefix),
+    ).fetchall()
+    streams = conn.execute(
+        "SELECT value FROM kv_state WHERE namespace = 'appointment_stream'"
+        " AND lower(substr(key, 1, ?)) = ?",
+        (len(prefix), prefix),
+    ).fetchall()
+    rowids = []
+    for stream in streams:
+        rowids += [
+            row[0]
+            for row in conn.execute(
+                "SELECT rowid FROM appointment_commits WHERE stream_id = ?",
+                (str(json.loads(stream[0])),),
+            )
+        ]
+    rowids.sort(reverse=True)
+    counts = {
+        "bookings": conn.execute(
+            "SELECT COUNT(*) FROM bookings WHERE lower(shop_id) = ?", (shop,)
+        ).fetchone()[0],
+        "kv_state": {row[0]: row[1] for row in kv},
+        "processed_events": conn.execute(
+            "SELECT COUNT(*) FROM processed_events WHERE lower(shop_id) = ?", (shop,)
+        ).fetchone()[0],
+        "appointment_commits": len(rowids),
+    }
+    return counts, rowids
+
+
+def _reclaim_space() -> str:
+    """Rewrite the file so deleted values do not stay in it. Returns 'ok' or 'failed'.
+
+    Runs after the purge commit, on its own connection, because VACUUM cannot run
+    inside a transaction. A failure leaves the rows deleted.
+    """
+    try:
+        conn = sqlite3.connect(str(DB_PATH), timeout=_VACUUM_TIMEOUT_SEC, isolation_level=None)
+        try:
+            conn.execute("VACUUM")
+            busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        logger.warning("vacuum after purge failed: %r", exc)
+        return "failed"
+    return "failed" if busy else "ok"
+
+
+def purge_shop(shop_id: str, dry_run: bool = True) -> dict:
+    """Delete every row this database holds about one shop's customers.
+
+    Covers bookings, kv_state, processed_events and the shop's ledger streams.
+    services and Google Sheets are left alone. This is the only code allowed to
+    delete from appointment_commits (PROJECT_CONTRACT rule 2 exception).
+
+    Returns row counts per table; dry_run only counts. A real run that removed
+    something also returns "vacuum": "ok" or "failed". Raises ValueError for an
+    unusable shop_id before the database is touched.
+    """
+    shop = str(shop_id or "").lower()
+    if not _PURGE_SHOP_ID_RE.fullmatch(shop):
+        raise ValueError("invalid shop_id")
+    triggers_dropped = False
+    with _connect(write_lock=not dry_run) as conn:
+        counts, rowids = _purge_counts(conn, shop)
+        if not dry_run:
+            # The ledger goes first: its streams are found through kv_state.
+            if rowids:
+                for name in _LEDGER_TRIGGERS:
+                    conn.execute("DROP TRIGGER IF EXISTS " + name)
+                triggers_dropped = True
+                # One row at a time, newest first: the parent foreign key is
+                # ON DELETE RESTRICT, which rejects a single bulk DELETE.
+                for rowid in rowids:
+                    conn.execute("DELETE FROM appointment_commits WHERE rowid = ?", (rowid,))
+                # execute, not executescript: executescript commits first.
+                for sql in _LEDGER_TRIGGERS.values():
+                    conn.execute(sql)
+            prefix = shop + "|"
+            conn.execute(
+                "DELETE FROM kv_state WHERE lower(substr(key, 1, ?)) = ?", (len(prefix), prefix)
+            )
+            conn.execute("DELETE FROM bookings WHERE lower(shop_id) = ?", (shop,))
+            conn.execute("DELETE FROM processed_events WHERE lower(shop_id) = ?", (shop,))
+
+    result = dict(counts)
+    total = (
+        counts["bookings"]
+        + sum(counts["kv_state"].values())
+        + counts["processed_events"]
+        + counts["appointment_commits"]
+    )
+    if not dry_run and total:
+        result["vacuum"] = _reclaim_space()
+    logger.info(
+        "purge shop=%s dry_run=%s bookings=%d kv_state=%s processed_events=%d"
+        " appointment_commits=%d triggers_dropped=%s vacuum=%s",
+        shop,
+        dry_run,
+        counts["bookings"],
+        _canon_json(counts["kv_state"]),
+        counts["processed_events"],
+        counts["appointment_commits"],
+        triggers_dropped,
+        result.get("vacuum", "skipped"),
+    )
+    return result
