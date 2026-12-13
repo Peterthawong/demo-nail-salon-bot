@@ -1265,6 +1265,7 @@ _MSG_CANCEL_LIST_MORE = (
 _MSG_CANCEL_LIST_TAIL = "ต้องการยกเลิกคิวไหนคะ กดปุ่มด้านล่าง หรือพิมพ์หมายเลขคิว"
 _MSG_CANCEL_BAD_CHOICE = "ไม่มีหมายเลขนั้นค่ะ กรุณาเลือกจากรายการนี้นะคะ"
 _MSG_CANCEL_PICK_FIRST = "กรุณาเลือกคิวที่ต้องการยกเลิกก่อนนะคะ"
+_MSG_CANCEL_CHOOSE_AGAIN = "กรุณาเลือกคิวจากรายการนี้อีกครั้งนะคะ"
 # Matched after _normalize_thai and after Thai digits are turned into 0-9.
 _CANCEL_CHOICE_RE = re.compile(r"(?:ยกเลิก)?(?:คิวที่|คิว|ข้อที่|ข้อ)?([0-9]{1,2})")
 # Reads one line of _cancel_list_text back: number, day, month, time, name.
@@ -1316,6 +1317,58 @@ _MSG_CANCEL_OK_CUSTOMER = "ยกเลิกนัดเรียบร้อ�
 _MSG_CANCEL_NONE_CUSTOMER = "ไม่พบนัดที่สามารถยกเลิกได้ค่ะ 🙏\nกรุณาติดต่อเจ้าหน้าที่เพื่อตรวจสอบอีกครั้งนะคะ"
 _MSG_CANCEL_ADMIN = "⚠️ ลูกค้ายกเลิกนัด [%(shop)s]\n%(summary)s\n%(note)s"
 _MSG_CANCEL_SHEET_FAIL = "กรุณาลบแถวใน Google Sheets ด้วยตนเอง (แจ้ง Apps Script ไม่สำเร็จ)"
+
+
+# A cancel tag that comes with one of these is a question about the booking, not
+# a request. Matched after _normalize_thai. The question has to follow "แล้ว"
+# directly: "ไม่ไปแล้ว ยกเลิกได้ไหม" is a request.
+_CANCEL_STATUS_RE = re.compile(
+    r"(?:หรือยัง|รึยัง)(?!ไง)"
+    r"|แล้ว(?:ใช่)?(?:ไหม|มั้ย|มั๊ย|ไม๊|หรอ|เหรอ|หรือเปล่า|รึเปล่า|เปล่า|ป่าว|ป่ะ|ปะ)"
+    r"|แล้วยัง$"
+    r"|ยังอยู่(?:ไหม|มั้ย|มั๊ย|หรือเปล่า|รึเปล่า)"
+)
+_MSG_CANCEL_STATUS_HEAD = "ตอนนี้คุณมีนัดหมายที่ยังไม่ยกเลิก %d คิวค่ะ:"
+_MSG_CANCEL_STATUS_MORE = "และยังมีอีก %d คิวค่ะ"
+_MSG_CANCEL_STATUS_TAIL = 'หากต้องการยกเลิกคิว พิมพ์ "ขอยกเลิกคิว" ได้เลยค่ะ'
+# Never states that there is no booking: the database can be wiped (Render Free).
+_MSG_CANCEL_STATUS_NONE = (
+    "ระบบไม่พบนัดหมายที่ยังไม่ยกเลิกในตอนนี้ค่ะ หากต้องการจองคิวใหม่ แจ้งได้เลยนะคะ"
+)
+
+
+def _is_cancel_status_question(message: str) -> bool:
+    text = _normalize_thai(message)
+    if "ถ้ายัง" in text:
+        # "...ถ้ายังช่วยยกเลิกให้หน่อย" asks to cancel.
+        return False
+    if _CANCEL_STATUS_RE.search(text):
+        return True
+    # _normalize_thai drops "?", so look for it in the message itself.
+    asked = "?" in message or "？" in message
+    return asked and re.search(r"แล้ว(?:ใช่)?$", text) is not None
+
+
+def _cancel_status_text(rows: list) -> str:
+    """The customer's bookings, without numbers or buttons: nothing to pick."""
+    if not rows:
+        return _MSG_CANCEL_STATUS_NONE
+    shown = rows[:CANCEL_LIST_LIMIT]
+    lines = [
+        "• %s · %s · %s เวลา %s"
+        % (
+            _cancel_list_field(row.get("customer_name")),
+            _cancel_list_field(row.get("service_name")),
+            _thai_date_display(row.get("booking_date", "")),
+            row.get("booking_time", "-"),
+        )
+        for row in shown
+    ]
+    parts = [_MSG_CANCEL_STATUS_HEAD % len(rows), "\n".join(lines)]
+    if len(rows) > len(shown):
+        parts.append(_MSG_CANCEL_STATUS_MORE % (len(rows) - len(shown)))
+    parts.append(_MSG_CANCEL_STATUS_TAIL)
+    return "\n\n".join(parts)
 
 
 def _cancel_summary(row: dict) -> str:
@@ -2347,7 +2400,8 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
             + _DATE_RULE
             + "- ทุกครั้งที่ทวนรายละเอียดการจองครบแล้ว ให้แนบแท็ก JSON บรรทัดล่างสุดเสมอ:\n"
             '  [BOOKING_DRAFT:{"customer_name":"...","phone":"...","service_name":"...","booking_date":"YYYY-MM-DD","booking_time":"HH:MM","note":"-"}]\n'
-            "- หากลูกค้าเปลี่ยนใจหรือยกเลิกการจองคิว ให้ตอบรับอย่างสุภาพและแนบแท็ก [CANCEL_BOOKING] ไว้บรรทัดสุดท้าย"
+            "- หากลูกค้าต้องการยกเลิกคิว (รวมถึงบอกว่าไม่ไปแล้ว) ให้ตอบรับสั้น ๆ และแนบแท็ก [CANCEL_BOOKING] ไว้บรรทัดสุดท้ายทันที แม้ลูกค้ามีหลายคิว ห้ามแสดงรายการคิวเองหรือถามว่าจะยกเลิกคิวไหน ระบบจะให้ลูกค้าเลือกเอง\n"
+            "- หากลูกค้าแค่ถามสถานะ (เช่น ยกเลิกแล้วใช่ไหม, คิวยังอยู่ไหม, จองแล้วหรือยัง) ห้ามใส่แท็ก [CANCEL_BOOKING] ให้ตอบจากประวัติการสนทนา"
         )
     else:
         booking_rule = "- ร้านนี้ยังไม่เปิดระบบจองคิวอัตโนมัติ หากลูกค้าต้องการจองคิวให้แจ้งแอดมินติดต่อกลับ และใส่แท็ก [HANDOVER:ลูกค้าต้องการจองคิว] ไว้บรรทัดสุดท้าย"
@@ -2478,6 +2532,11 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
         has_booking_action = True
         logger.info(f"[{shop_id}] CANCEL_BOOKING tag received")
         upcoming = await asyncio.to_thread(db.list_upcoming_bookings, shop_id, user_id)
+        if _is_cancel_status_question(bounded_msg):
+            logger.info(f"[{shop_id}] cancel tag ignored: status question")
+            status_reply = _cancel_status_text(upcoming)
+            await _record_commit_turn(shop_id, session_key, bounded_msg, status_reply)
+            return status_reply, None, None
         if not upcoming:
             await _save_turn_history(session_key, raw_history, bounded_msg, _MSG_CANCEL_NONE_CUSTOMER)
             return _MSG_CANCEL_NONE_CUSTOMER, None, None
@@ -2490,6 +2549,11 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
             ask_cancel = await _ask_confirm_cancel(session_key, candidates[0])
         else:
             ask_cancel = await _ask_which_cancel(shop_id, session_key, candidates, bool(named))
+            # A bare number answers a list the AI wrote itself, whose order may
+            # differ from ours: show our list and pick nothing.
+            if _CANCEL_CHOICE_RE.fullmatch(_normalize_thai(bounded_msg).translate(_THAI_DIGIT_TABLE)):
+                logger.info(f"[{shop_id}] cancel choices shown after number")
+                ask_cancel = _MSG_CANCEL_CHOOSE_AGAIN + "\n\n" + ask_cancel
         await _record_commit_turn(shop_id, session_key, bounded_msg, ask_cancel)
         return ask_cancel, None, None
 
