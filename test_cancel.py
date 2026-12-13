@@ -63,7 +63,7 @@ check("seed: later booking created", st_far == "new", st_far)
 check("seed: two pending rows", db.pending_count(SHOP) == 2, db.pending_count(SHOP))
 
 with patch.object(A, "cancel_booking_in_sheets", return_value=False) as m:
-    reply, alert = asyncio.run(A._cancel_booking(CFG, KEY, USER))
+    reply, alert = asyncio.run(A._cancel_booking(CFG, KEY, USER, uid_near))
 check("cancel: sheet helper called", m.call_count == 1, m.call_count)
 check("cancel: customer told ok", reply.startswith(A._MSG_CANCEL_OK_CUSTOMER.split("%")[0].strip()[:12]), reply[:40])
 check("cancel: admin told to delete row", A._MSG_CANCEL_SHEET_FAIL in (alert or ""), (alert or "")[:60])
@@ -85,12 +85,12 @@ check("cancel: freed slot bookable", st_other == "new", st_other)
 uid_back, st_back = db.claim_booking(SHOP, USER, draft(FUTURE, "09:00"))
 check("cancel: user re-booking blocked", st_back == "slot_taken", st_back)
 
-reply_none, alert_none = asyncio.run(A._cancel_booking(CFG, ("x", "y"), "U-nobody"))
+reply_none, alert_none = asyncio.run(A._cancel_booking(CFG, ("x", "y"), "U-nobody", uid_far))
 check("cancel: no booking message", reply_none == A._MSG_CANCEL_NONE_CUSTOMER, reply_none[:40])
 check("cancel: no booking no alert", alert_none is None, alert_none)
 
 with patch.object(A, "cancel_booking_in_sheets", return_value=True) as m2:
-    reply2, alert2 = asyncio.run(A._cancel_booking(CFG, (SHOP, "U-other"), "U-other"))
+    reply2, alert2 = asyncio.run(A._cancel_booking(CFG, (SHOP, "U-other"), "U-other", uid_other))
 check("cancel ok: helper called", m2.call_count == 1, m2.call_count)
 check("cancel ok: no manual-delete note", A._MSG_CANCEL_SHEET_FAIL not in (alert2 or ""), (alert2 or "")[:60])
 
@@ -107,11 +107,11 @@ def counter():
 
 # 1) shadow on: a written CANCEL row moves both the counter and the ledger
 os.environ["SHADOW_COMMITS"] = "1"
-db.claim_booking(SHOP, "U-counter-on", draft(FUTURE, "15:00"))
+uid_on, _ = db.claim_booking(SHOP, "U-counter-on", draft(FUTURE, "15:00"))
 reset_counter()
 total_before = db.commit_count()
 with patch.object(A, "cancel_booking_in_sheets", return_value=True):
-    asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-on"), "U-counter-on"))
+    asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-on"), "U-counter-on", uid_on))
 snap, total_delta = counter(), db.commit_count() - total_before
 check(
     "counter shadow on: ok +1, error 0, ledger +1",
@@ -121,11 +121,11 @@ check(
 
 # 2) shadow off: the cancel still happens but nothing moves
 os.environ["SHADOW_COMMITS"] = "0"
-db.claim_booking(SHOP, "U-counter-off", draft(FUTURE, "16:00"))
+uid_off, _ = db.claim_booking(SHOP, "U-counter-off", draft(FUTURE, "16:00"))
 reset_counter()
 total_before = db.commit_count()
 with patch.object(A, "cancel_booking_in_sheets", return_value=True):
-    asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-off"), "U-counter-off"))
+    asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-off"), "U-counter-off", uid_off))
 snap, total_delta = counter(), db.commit_count() - total_before
 check(
     "counter shadow off: no movement, no ledger row",
@@ -135,12 +135,12 @@ check(
 
 # 3) append raises: only the error counter moves
 os.environ["SHADOW_COMMITS"] = "1"
-db.claim_booking(SHOP, "U-counter-raise", draft(FUTURE, "17:00"))
+uid_raise, _ = db.claim_booking(SHOP, "U-counter-raise", draft(FUTURE, "17:00"))
 reset_counter()
 total_before = db.commit_count()
 with patch.object(A, "cancel_booking_in_sheets", return_value=True):
     with patch.object(A, "_shadow_commit_row", side_effect=RuntimeError("boom")):
-        asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-raise"), "U-counter-raise"))
+        asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-raise"), "U-counter-raise", uid_raise))
 snap, total_delta = counter(), db.commit_count() - total_before
 check(
     "counter append raises: error +1, ok 0, ledger unchanged",
@@ -151,7 +151,7 @@ check(
 # 4) no upcoming booking: returns before the shadow block, so nothing moves
 reset_counter()
 total_before = db.commit_count()
-asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-none"), "U-counter-none"))
+asyncio.run(A._cancel_booking(CFG, (SHOP, "U-counter-none"), "U-counter-none", uid_far))
 snap, total_delta = counter(), db.commit_count() - total_before
 check(
     "counter no booking: no movement",
@@ -161,11 +161,11 @@ check(
 
 # --- BOOKING_SINK=db: cancel must not call the sheet ------------------------
 os.environ["BOOKING_SINK"] = "db"
-db.claim_booking(SHOP, "U-sink-db", draft(FUTURE, "18:00"))
+uid_sink, _ = db.claim_booking(SHOP, "U-sink-db", draft(FUTURE, "18:00"))
 try:
     with patch.object(A, "cancel_booking_in_sheets", return_value=True) as m_sink:
         reply_sink, alert_sink = asyncio.run(
-            A._cancel_booking(CFG, (SHOP, "U-sink-db"), "U-sink-db")
+            A._cancel_booking(CFG, (SHOP, "U-sink-db"), "U-sink-db", uid_sink)
         )
 finally:
     os.environ.pop("BOOKING_SINK", None)
