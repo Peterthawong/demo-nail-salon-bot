@@ -9,6 +9,7 @@
 ## หลักการที่ห้ามละเมิด (NON-NEGOTIABLE)
 1. AI ห้ามเขียน DB โดยตรง — emit JSON intent เท่านั้น
 2. ห้าม UPDATE/DELETE ใน appointment_commits — append-only
+   ยกเว้น `db.purge_shop()` ที่ลบข้อมูลทั้งร้านตามคำขอหรือนโยบายความเป็นส่วนตัว (TASK_014) — โค้ดอื่นยังห้ามเหมือนเดิม
 3. ทุก write ผ่าน BookingEngine.push() + validator เท่านั้น
 4. ถ้า RAG ไม่มี source → handover to admin (ห้ามเดา)
 5. **Demo ปรับที่ข้อมูลและ config ก่อนเสมอ** — ข้อมูลร้าน (Google Sheet / STATIC_KNOWLEDGE), `.env`,
