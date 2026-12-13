@@ -237,3 +237,52 @@ buttons: 'cancel'
 ดูตารางข้อ 2 คอลัมน์ "ก่อน"
 
 ก่อนขออนุมัติได้ลองแก้บนสำเนานอก repo แล้วรันเทสต์เดิม 28 ไฟล์ ไม่มีไฟล์ล้ม
+
+## แก้เพิ่มหลังรายงาน — ข้อความตอนไม่พบคิว
+
+commit `fix(ai_agent): do not ask for details the bot cannot look up`
+
+ข้อความเดิมชวนให้แจ้งชื่อ/วันที่ แต่บอทค้นคิวจากข้อมูลนั้นไม่ได้ · เปลี่ยน `_MSG_CANCEL_STATUS_NONE` เป็น:
+```
+ระบบไม่พบนัดหมายที่ยังไม่ยกเลิกในตอนนี้ค่ะ หากต้องการจองคิวใหม่ แจ้งได้เลยนะคะ
+```
+ข้อความนี้**แทน**ถ้อยคำเดิมในหัวข้อ "เรื่องที่ Human Lead ควรรู้ก่อน merge", "ข้อความจริงที่ระบบสร้าง" และ "สิ่งที่เบี่ยงจากสเปก" ข้อ 4
+
+แก้: `ai_agent.py` (ค่าคงที่ตัวเดียว) · `test_cancel_intent.py` (ข้อความที่เทียบ) · `HANDOFF_DEV.md` (ข้อจำกัด Render Free)
+
+ผลเทสต์หลังแก้ (Python 3.13.3 · Node v26.14.0 · ไม่ได้รันบน 3.11)
+
+| ไฟล์ | exit |
+| --- | --- |
+| test_admin_bookings.py | 0 |
+| test_booking.py | 0 |
+| test_cancel.py | 0 |
+| test_cancel_choice.py | 0 |
+| test_cancel_intent.py | 0 (69 checks, 0 failed) |
+| test_capacity.py | 0 |
+| test_claim_failure.py | 0 |
+| test_claim_race.py | 0 |
+| test_claude_provider.py | 0 |
+| test_commits.py | 0 |
+| test_commit_validation.py | 0 |
+| test_config.py | 0 |
+| test_confirm.py | 0 |
+| test_dates.py | 0 |
+| test_db_slot.py | 0 |
+| test_draft_safety.py | 0 |
+| test_fast_path_history.py | 0 |
+| test_guard.py | 0 |
+| test_health.py | 0 |
+| test_medical_message.py | 0 |
+| test_production_readiness.py | 0 |
+| test_propose_booking.py | 0 |
+| test_propose_fix.py | 0 |
+| test_quick_reply.py | 0 |
+| test_repropose_guard.py | 0 |
+| test_retry_guard.py | 0 |
+| test_set_service.py | 0 |
+| test_sheets_contract.py | 0 |
+| test_shop_settings.py | 0 |
+| apps_script/test_code.js | 0 (38 checks) |
+
+ยังไม่พิสูจน์: ข้อความนี้บน LINE จริง · ข้อที่ต้องทำก่อน/หลัง merge เหมือนเดิม (prompt ไม่เปลี่ยนในรอบนี้)

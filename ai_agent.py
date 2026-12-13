@@ -1333,7 +1333,7 @@ _MSG_CANCEL_STATUS_MORE = "และยังมีอีก %d คิวค่�
 _MSG_CANCEL_STATUS_TAIL = 'หากต้องการยกเลิกคิว พิมพ์ "ขอยกเลิกคิว" ได้เลยค่ะ'
 # Never states that there is no booking: the database can be wiped (Render Free).
 _MSG_CANCEL_STATUS_NONE = (
-    "ระบบไม่พบนัดหมายที่ยังไม่ยกเลิกค่ะ หากเคยจองไว้ก่อนหน้านี้ แจ้งชื่อและวันที่จองมาได้เลยนะคะ"
+    "ระบบไม่พบนัดหมายที่ยังไม่ยกเลิกในตอนนี้ค่ะ หากต้องการจองคิวใหม่ แจ้งได้เลยนะคะ"
 )
 
 

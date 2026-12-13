@@ -197,7 +197,7 @@ check("waiting confirm + status question: booking kept", active(uid_w) and not p
 reply, _ = ask("U-none", question)
 check(
     "no booking: fixed wording",
-    reply == "ระบบไม่พบนัดหมายที่ยังไม่ยกเลิกค่ะ หากเคยจองไว้ก่อนหน้านี้ แจ้งชื่อและวันที่จองมาได้เลยนะคะ",
+    reply == "ระบบไม่พบนัดหมายที่ยังไม่ยกเลิกในตอนนี้ค่ะ หากต้องการจองคิวใหม่ แจ้งได้เลยนะคะ",
     reply,
 )
 check("no booking: no buttons, no pending", A.confirm_buttons(reply) == "" and not pending("U-none"))
