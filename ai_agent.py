@@ -1265,6 +1265,7 @@ _MSG_CANCEL_LIST_MORE = (
 _MSG_CANCEL_LIST_TAIL = "ต้องการยกเลิกคิวไหนคะ กดปุ่มด้านล่าง หรือพิมพ์หมายเลขคิว"
 _MSG_CANCEL_BAD_CHOICE = "ไม่มีหมายเลขนั้นค่ะ กรุณาเลือกจากรายการนี้นะคะ"
 _MSG_CANCEL_PICK_FIRST = "กรุณาเลือกคิวที่ต้องการยกเลิกก่อนนะคะ"
+_MSG_CANCEL_CHOOSE_AGAIN = "กรุณาเลือกคิวจากรายการนี้อีกครั้งนะคะ"
 # Matched after _normalize_thai and after Thai digits are turned into 0-9.
 _CANCEL_CHOICE_RE = re.compile(r"(?:ยกเลิก)?(?:คิวที่|คิว|ข้อที่|ข้อ)?([0-9]{1,2})")
 # Reads one line of _cancel_list_text back: number, day, month, time, name.
@@ -2548,6 +2549,11 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
             ask_cancel = await _ask_confirm_cancel(session_key, candidates[0])
         else:
             ask_cancel = await _ask_which_cancel(shop_id, session_key, candidates, bool(named))
+            # A bare number answers a list the AI wrote itself, whose order may
+            # differ from ours: show our list and pick nothing.
+            if _CANCEL_CHOICE_RE.fullmatch(_normalize_thai(bounded_msg).translate(_THAI_DIGIT_TABLE)):
+                logger.info(f"[{shop_id}] cancel choices shown after number")
+                ask_cancel = _MSG_CANCEL_CHOOSE_AGAIN + "\n\n" + ask_cancel
         await _record_commit_turn(shop_id, session_key, bounded_msg, ask_cancel)
         return ask_cancel, None, None
 
