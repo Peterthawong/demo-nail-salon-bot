@@ -2301,7 +2301,9 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
                 await _save_turn_history(session_key, prior_history, bounded_msg, _MSG_CANCEL_DECLINED)
                 logger.info(f"[{shop_id}] Fast-path cancel declined in {time.time() - t0:.2f}s")
                 return _MSG_CANCEL_DECLINED, None, None
-            elif any(d in _normalize_thai(clean_msg) for d in _DENY_WORDS):
+            else:
+                # The customer moved on. A question left waiting would take a later
+                # "ยืนยัน", meant for a new booking, and cancel the old one instead.
                 await _state_pop(PENDING_CANCELS, session_key, None)
 
     if config.get("enable_booking") and (config.get("apps_script_url") or _booking_sink() == "db"):
