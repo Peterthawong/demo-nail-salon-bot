@@ -705,6 +705,49 @@ def get_upcoming_booking(shop_id: str, user_id: str, today: str = "") -> dict | 
         return dict(row) if row else None
 
 
+def list_upcoming_bookings(shop_id: str, user_id: str, today: str = "", limit: int = 0) -> list[dict]:
+    """Future non-cancelled bookings of this user, nearest first.
+
+    Same filter as get_upcoming_booking. limit=0 returns all of them.
+    """
+    day = (today or "").strip() or datetime.now(_THAI_TZ).date().isoformat()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM bookings WHERE shop_id = ? AND user_id = ?"
+            " AND status != 'cancelled' AND booking_date >= ?"
+            " ORDER BY booking_date, booking_time, rowid LIMIT ?",
+            (str(shop_id).lower(), str(user_id), day, limit if limit > 0 else -1),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def cancel_booking_by_uid(shop_id: str, user_id: str, booking_uid: str, today: str = "") -> dict | None:
+    """Cancel exactly this booking of this user.
+
+    Returns the cancelled row, or None when the uid is empty, belongs to another
+    shop or user, is already cancelled or is in the past. It never falls back to
+    another booking.
+    """
+    if not booking_uid:
+        return None
+    day = (today or "").strip() or datetime.now(_THAI_TZ).date().isoformat()
+    with _connect(write_lock=True) as conn:
+        row = conn.execute(
+            "SELECT * FROM bookings WHERE booking_uid = ? AND shop_id = ? AND user_id = ?"
+            " AND status != 'cancelled' AND booking_date >= ?",
+            (str(booking_uid), str(shop_id).lower(), str(user_id), day),
+        ).fetchone()
+        if row is None:
+            return None
+        conn.execute(
+            "UPDATE bookings SET status = 'cancelled' WHERE booking_uid = ?",
+            (row["booking_uid"],),
+        )
+        out = dict(row)
+        out["status"] = "cancelled"
+        return out
+
+
 def cancel_booking(shop_id: str, user_id: str, today: str = "") -> dict | None:
     """Cancel the nearest future booking of this user.
 

@@ -239,7 +239,7 @@ CANCEL_UID, cancel_state = db.claim_booking(
 )
 check("S6: seed cancel row", cancel_state == "new", cancel_state)
 with patch.object(A, "cancel_booking_in_sheets", return_value=True) as cancel_sheet:
-    asyncio.run(A._cancel_booking(CFG, (SHOP, "U-s6-cancel"), "U-s6-cancel"))
+    asyncio.run(A._cancel_booking(CFG, (SHOP, "U-s6-cancel"), "U-s6-cancel", CANCEL_UID))
 kw = cancel_sheet.call_args.kwargs if cancel_sheet.call_count else {}
 check("S6: cancel calls sheet once", cancel_sheet.call_count == 1, cancel_sheet.call_count)
 check("S6: cancel sends row uid", kw.get("booking_uid") == CANCEL_UID, kw.get("booking_uid"))
