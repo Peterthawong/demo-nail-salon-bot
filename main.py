@@ -426,6 +426,29 @@ async def admin_bookings_csv(
     )
 
 
+@app.post("/admin/{shop_id}/purge")
+async def admin_purge(shop_id: str, request: Request, confirm: str | None = None):
+    """Dry run unless confirm equals shop_id. Works for a shop whose LINE env is gone."""
+    _require_admin_key(request, shop_id)
+    if confirm is not None and confirm != shop_id:
+        logger.warning("purge rejected: confirm does not match shop_id=%r", shop_id[:64])
+        raise HTTPException(status_code=400, detail="confirm must equal shop_id")
+    dry_run = confirm is None
+    try:
+        counts = await asyncio.to_thread(db.purge_shop, shop_id, dry_run)
+    except ValueError:
+        logger.warning("purge rejected: invalid shop_id=%r", shop_id[:64])
+        raise HTTPException(status_code=400, detail="invalid shop_id")
+    except Exception as exc:
+        logger.error("purge failed shop_id=%r dry_run=%s error=%r", shop_id[:64], dry_run, exc)
+        return JSONResponse(status_code=500, content={"error": "purge failed, nothing deleted"})
+    result = {"shop_id": shop_id.lower(), "dry_run": dry_run}
+    if "vacuum" in counts:
+        result["vacuum"] = counts.pop("vacuum")
+    result["counts"] = counts
+    return result
+
+
 def _setting_source(shop_id: str, name: str, is_valid) -> str:
     """Where an effective setting comes from: shop, global, or the code default."""
     per_shop, global_value = shop_setting(shop_id, name)
