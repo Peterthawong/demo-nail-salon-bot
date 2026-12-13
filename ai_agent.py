@@ -1254,10 +1254,34 @@ _MSG_CANCEL_DECLINED = "ได้เลยค่ะ คิวเดิมขอ�
 _CANCEL_DECLINE_EXACT = {"ไม่ยกเลิก", "ไม่ต้องยกเลิก", "ยังไม่ยกเลิก", "ไม่", "ไม่แล้ว"}
 
 
-def confirm_buttons(reply_text: str) -> str:
-    """Which LINE quick-reply buttons a reply needs: "booking", "cancel" or "".
+# The list shown when a customer with several bookings asks to cancel one.
+CANCEL_LIST_LIMIT = 5
+_MSG_CANCEL_LIST_HEAD = "คุณมีนัดหมายที่ยังไม่ยกเลิก %d คิวค่ะ:"
+_MSG_CANCEL_LIST_HEAD_NAME = "พบนัดหมายที่ตรงชื่อ %d คิวค่ะ:"
+_MSG_CANCEL_LIST_MORE = (
+    "ยังมีอีก %d คิวที่ไม่ได้แสดงค่ะ หากต้องการยกเลิกคิวนั้น "
+    "ให้ยกเลิกคิวในรายการก่อน แล้วพิมพ์ขอยกเลิกอีกครั้งนะคะ"
+)
+_MSG_CANCEL_LIST_TAIL = "ต้องการยกเลิกคิวไหนคะ กดปุ่มด้านล่าง หรือพิมพ์หมายเลขคิว"
+_MSG_CANCEL_BAD_CHOICE = "ไม่มีหมายเลขนั้นค่ะ กรุณาเลือกจากรายการนี้นะคะ"
+_MSG_CANCEL_PICK_FIRST = "กรุณาเลือกคิวที่ต้องการยกเลิกก่อนนะคะ"
+# Matched after _normalize_thai and after Thai digits are turned into 0-9.
+_CANCEL_CHOICE_RE = re.compile(r"(?:ยกเลิก)?(?:คิวที่|คิว|ข้อที่|ข้อ)?([0-9]{1,2})")
+# Reads one line of _cancel_list_text back: number, day, month, time, name.
+_CANCEL_LIST_LINE_RE = re.compile(
+    r"^([1-9])\) (.+?) · .+? · ([0-9]{1,2}) (\S+) พ\.ศ\. [0-9]{4} เวลา ([0-9]{1,2}:[0-9]{2})$",
+    re.MULTILINE,
+)
+_THAI_MONTHS_SHORT = (
+    "", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+)
+_LINE_LABEL_MAX = 20
 
-    Both prompts are fixed texts built by this module (not by the AI), so an
+
+def confirm_buttons(reply_text: str) -> str:
+    """Which LINE quick-reply buttons a reply needs: "booking", "cancel", "cancel_choice" or "".
+
+    The prompts are fixed texts built by this module (not by the AI), so an
     exact match on the tail is enough. Everything else gets no buttons.
     """
     text = (reply_text or "").strip()
@@ -1265,7 +1289,29 @@ def confirm_buttons(reply_text: str) -> str:
         return "booking"
     if text.endswith(_MSG_CANCEL_ASK_TAIL):
         return "cancel"
+    if text.endswith(_MSG_CANCEL_LIST_TAIL):
+        return "cancel_choice"
     return ""
+
+
+def cancel_choice_buttons(reply_text: str) -> tuple:
+    """(label, text to send) for every booking listed in a cancel choice reply.
+
+    The label carries the customer name only when the whole name fits in LINE's
+    limit. The sent text must not contain "ยกเลิก", which is a deny word.
+    """
+    buttons = []
+    for number, name, day, month, hhmm in _CANCEL_LIST_LINE_RE.findall(reply_text or ""):
+        if month not in THAI_MONTHS:
+            continue
+        label = "%s) %s %s %s" % (number, day, _THAI_MONTHS_SHORT[THAI_MONTHS.index(month)], hhmm)
+        with_name = "%s %s" % (label, name)
+        if len(with_name) <= _LINE_LABEL_MAX:
+            label = with_name
+        buttons.append((label, "คิวที่ %s" % number))
+    return tuple(buttons)
+
+
 _MSG_CANCEL_OK_CUSTOMER = "ยกเลิกนัดเรียบร้อยแล้วค่ะ 🙏\n\n%(summary)s\n\nขอบคุณที่แจ้งล่วงหน้าค่ะ"
 _MSG_CANCEL_NONE_CUSTOMER = "ไม่พบนัดที่สามารถยกเลิกได้ค่ะ 🙏\nกรุณาติดต่อเจ้าหน้าที่เพื่อตรวจสอบอีกครั้งนะคะ"
 _MSG_CANCEL_ADMIN = "⚠️ ลูกค้ายกเลิกนัด [%(shop)s]\n%(summary)s\n%(note)s"
@@ -1285,8 +1331,109 @@ def _cancel_summary(row: dict) -> str:
     )
 
 
-async def _cancel_booking(config: dict, session_key: tuple, user_id: str):
-    """Cancel the nearest future booking of this user.
+def _name_key(value) -> str:
+    text = "".join(str(value or "").split()).lower()
+    return text[len("คุณ"):] if text.startswith("คุณ") else text
+
+
+def _bookings_named_in(rows: list, message: str) -> list:
+    """Bookings whose customer name appears in the message."""
+    text = "".join((message or "").split()).lower()
+    named = []
+    for row in rows:
+        key = _name_key(row.get("customer_name"))
+        if len(key) >= 2 and key in text:
+            named.append(row)
+    return named
+
+
+def _cancel_list_field(value) -> str:
+    # "·" separates the fields of a list line and each booking is one line.
+    return " ".join(str(value or "").replace("·", " ").split()) or "-"
+
+
+def _cancel_list_text(rows: list, total: int, named: bool) -> str:
+    head = _MSG_CANCEL_LIST_HEAD_NAME if named else _MSG_CANCEL_LIST_HEAD
+    lines = [
+        "%d) %s · %s · %s เวลา %s"
+        % (
+            number,
+            _cancel_list_field(row.get("customer_name")),
+            _cancel_list_field(row.get("service_name")),
+            _thai_date_display(row.get("booking_date", "")),
+            row.get("booking_time", "-"),
+        )
+        for number, row in enumerate(rows, 1)
+    ]
+    parts = [head % total, "\n".join(lines)]
+    if total > len(rows):
+        parts.append(_MSG_CANCEL_LIST_MORE % (total - len(rows)))
+    parts.append(_MSG_CANCEL_LIST_TAIL)
+    return "\n\n".join(parts)
+
+
+async def _ask_confirm_cancel(session_key: tuple, row: dict) -> str:
+    await _state_set(
+        PENDING_CANCELS,
+        session_key,
+        {
+            "booking_uid": row.get("booking_uid", ""),
+            "expires_at": _utc_stamp_minutes(PENDING_DRAFT_TTL_MINUTES),
+        },
+    )
+    return _MSG_CANCEL_ASK_CONFIRM % {"summary": _cancel_summary(row)}
+
+
+async def _ask_which_cancel(shop_id: str, session_key: tuple, rows: list, named: bool) -> str:
+    shown = rows[:CANCEL_LIST_LIMIT]
+    text = _cancel_list_text(shown, len(rows), named)
+    await _state_set(
+        PENDING_CANCELS,
+        session_key,
+        {
+            "choices": [row.get("booking_uid", "") for row in shown],
+            "list_text": text,
+            "expires_at": _utc_stamp_minutes(PENDING_DRAFT_TTL_MINUTES),
+        },
+    )
+    logger.info(f"[{shop_id}] cancel choices shown n={len(shown)}")
+    return text
+
+
+async def _handle_cancel_choice(
+    shop_id: str, session_key: tuple, user_id: str, message: str, pending: dict
+) -> str | None:
+    """Answer a message sent while the customer is choosing which booking to cancel.
+
+    Nothing is cancelled here. Returns None, with the pending choice cleared,
+    when the message is about something else and should go to the AI.
+    """
+    choices = pending.get("choices") or []
+    list_text = str(pending.get("list_text") or "")
+    normalized = _normalize_thai(message)
+    match = _CANCEL_CHOICE_RE.fullmatch(normalized.translate(_THAI_DIGIT_TABLE))
+    if match:
+        number = int(match.group(1))
+        if not 1 <= number <= len(choices):
+            return _MSG_CANCEL_BAD_CHOICE + "\n\n" + list_text
+        rows = await asyncio.to_thread(db.list_upcoming_bookings, shop_id, user_id)
+        row = next((r for r in rows if r.get("booking_uid") == choices[number - 1]), None)
+        if row is None:
+            await _state_pop(PENDING_CANCELS, session_key, None)
+            return _MSG_CANCEL_NONE_CUSTOMER
+        logger.info(f"[{shop_id}] cancel choice picked idx={number}")
+        return await _ask_confirm_cancel(session_key, row)
+    if normalized in _CANCEL_DECLINE_EXACT:
+        await _state_pop(PENDING_CANCELS, session_key, None)
+        return _MSG_CANCEL_DECLINED
+    if _looks_like_confirm(message):
+        return _MSG_CANCEL_PICK_FIRST + "\n\n" + list_text
+    await _state_pop(PENDING_CANCELS, session_key, None)
+    return None
+
+
+async def _cancel_booking(config: dict, session_key: tuple, user_id: str, booking_uid: str):
+    """Cancel the booking the customer was shown, identified by its uid.
 
     Flips the row to cancelled in the database, appends a CANCEL commit to the
     ledger and asks the Apps Script to drop the sheet row. The sheet call is
@@ -1297,8 +1444,9 @@ async def _cancel_booking(config: dict, session_key: tuple, user_id: str):
     shop_name = config["shop_name"]
     PENDING_BOOKINGS.pop(session_key, None)
 
+    logger.info(f"[{shop_id}] cancel by uid uid={str(booking_uid or '')[:8]}")
     try:
-        row = await asyncio.to_thread(db.cancel_booking, shop_id, user_id)
+        row = await asyncio.to_thread(db.cancel_booking_by_uid, shop_id, user_id, booking_uid)
     except Exception as e:
         logger.error(f"[{shop_id}] cancel_booking failed: {e!r}")
         return _MSG_CANCEL_NONE_CUSTOMER, None
@@ -2132,9 +2280,18 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
             exp = str(pending_cancel.get("expires_at") or "")
             if exp and exp < _utc_stamp():
                 await _state_pop(PENDING_CANCELS, session_key, None)
+            elif "choices" in pending_cancel:
+                # Before the deny words: "ยกเลิกคิวที่ 2" is a choice.
+                reply_text = await _handle_cancel_choice(shop_id, session_key, user_id, clean_msg, pending_cancel)
+                if reply_text is not None:
+                    await _record_commit_turn(shop_id, session_key, bounded_msg, reply_text)
+                    logger.info(f"[{shop_id}] Fast-path cancel choice handled in {time.time() - t0:.2f}s")
+                    return reply_text, None, None
             elif _looks_like_confirm(clean_msg):
                 await _state_pop(PENDING_CANCELS, session_key, None)
-                reply_text, cancel_alert = await _cancel_booking(config, session_key, user_id)
+                reply_text, cancel_alert = await _cancel_booking(
+                    config, session_key, user_id, pending_cancel.get("booking_uid", "")
+                )
                 await _record_commit_turn(shop_id, session_key, bounded_msg, reply_text)
                 logger.info(f"[{shop_id}] Fast-path cancel handled in {time.time() - t0:.2f}s")
                 return reply_text, cancel_alert, None
@@ -2318,20 +2475,20 @@ async def ask_shop_ai(config: dict, user_id: str, user_message: str) -> tuple[st
     if "[CANCEL_BOOKING]" in raw_text:
         has_booking_action = True
         logger.info(f"[{shop_id}] CANCEL_BOOKING tag received")
-        upcoming = await asyncio.to_thread(db.get_upcoming_booking, shop_id, user_id)
+        upcoming = await asyncio.to_thread(db.list_upcoming_bookings, shop_id, user_id)
         if not upcoming:
             await _save_turn_history(session_key, raw_history, bounded_msg, _MSG_CANCEL_NONE_CUSTOMER)
             return _MSG_CANCEL_NONE_CUSTOMER, None, None
-        await _state_set(
-            PENDING_CANCELS,
-            session_key,
-            {
-                "booking_uid": upcoming.get("booking_uid", ""),
-                "expires_at": _utc_stamp_minutes(PENDING_DRAFT_TTL_MINUTES),
-            },
-        )
-        ask_cancel = _MSG_CANCEL_ASK_CONFIRM % {"summary": _cancel_summary(upcoming)}
-        await _save_turn_history(session_key, raw_history, bounded_msg, ask_cancel)
+        # Code picks the booking, never the AI: by the name in this message, or by asking.
+        named = _bookings_named_in(upcoming, bounded_msg) if len(upcoming) > 1 else []
+        if named:
+            logger.info(f"[{shop_id}] cancel name match n={len(named)}")
+        candidates = named or upcoming
+        if len(candidates) == 1:
+            ask_cancel = await _ask_confirm_cancel(session_key, candidates[0])
+        else:
+            ask_cancel = await _ask_which_cancel(shop_id, session_key, candidates, bool(named))
+        await _record_commit_turn(shop_id, session_key, bounded_msg, ask_cancel)
         return ask_cancel, None, None
 
     confirm_requested = False
