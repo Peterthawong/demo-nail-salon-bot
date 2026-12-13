@@ -30,7 +30,7 @@ from ai_agent import SYSTEM_ERROR_REPLY, BOOKING_SAVE_TIMEOUT
 from sheets_service import save_booking_to_sheets
 from config import discover_shop_ids, get_shop_config, inspect_shop_env
 from logging_config import setup_logging
-from ai_agent import ask_shop_ai, clear_knowledge_cache, confirm_buttons
+from ai_agent import ask_shop_ai, cancel_choice_buttons, clear_knowledge_cache, confirm_buttons
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -646,8 +646,13 @@ _CONFIRM_BUTTONS = {
 
 
 def _buttons_for(reply_text: str):
-    """QuickReply for a confirm prompt, or None for any other reply."""
-    spec = _CONFIRM_BUTTONS.get(confirm_buttons(reply_text))
+    """QuickReply for a confirm or cancel choice prompt, or None for any other reply."""
+    kind = confirm_buttons(reply_text)
+    if kind == "cancel_choice":
+        # One button per listed booking, then the same decline button as "cancel".
+        spec = cancel_choice_buttons(reply_text) + (_CONFIRM_BUTTONS["cancel"][1],)
+    else:
+        spec = _CONFIRM_BUTTONS.get(kind)
     if not spec:
         return None
     return QuickReply(
