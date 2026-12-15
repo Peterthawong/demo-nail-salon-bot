@@ -24,6 +24,7 @@ from linebot.v3.messaging import (
 )
 from linebot.v3.webhooks import ImageMessageContent, MessageEvent, TextMessageContent
 import db
+import admin_mode
 import ai_agent
 from shop_env import shop_setting
 from ai_agent import SYSTEM_ERROR_REPLY, BOOKING_SAVE_TIMEOUT
@@ -761,10 +762,33 @@ async def _process_non_text_event(config: dict, user_id: str, reply_token: str, 
         logger.warning("[%s] non-text event failed: %r", shop_id, exc)
 
 
+async def _handle_admin_text(config: dict, user_id: str, user_text: str, reply_token: str) -> bool:
+    """True when admin mode took the message, so it must not reach the customer AI."""
+    reply = await admin_mode.handle(config, user_id, user_text)
+    if reply is None:
+        return False
+    shop_id = config["shop_id"]
+    buttons = None
+    if reply.buttons:
+        buttons = QuickReply(
+            items=[QuickReplyItem(action=MessageAction(label=text, text=text)) for text in admin_mode.BUTTONS]
+        )
+    try:
+        async with AsyncApiClient(Configuration(access_token=config["line_token"])) as api_client:
+            await _reply_or_push(
+                AsyncMessagingApi(api_client), shop_id, user_id, reply_token, reply.text, quick_reply=buttons
+            )
+    except Exception as exc:
+        logger.error("[%s] admin reply delivery failed: %s", shop_id, type(exc).__name__)
+    return True
+
+
 async def _process_user_text(config: dict, user_id: str, user_text: str, reply_token: str) -> None:
     shop_id = config["shop_id"]
     lock = _get_user_lock(shop_id, user_id)
     async with lock:
+        if await _handle_admin_text(config, user_id, user_text, reply_token):
+            return
         line_config = Configuration(access_token=config["line_token"])
         try:
             reply_text, booking_alert, handover_alert = await ask_shop_ai(config, user_id, user_text)
