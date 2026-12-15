@@ -46,7 +46,7 @@ Claude แชตเขียนสเปก → Human วาง tasks/TASK_XXX.m
 
 ### เริ่มวัน (5 นาที)
 ```powershell
-cd D:\Projects\demo-nail-salon-bot
+cd D:\Projects\active\demo-nail-salon-bot
 .\.venv\Scripts\Activate.ps1
 git checkout main
 git pull
