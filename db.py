@@ -456,6 +456,21 @@ def list_bookings(shop_id: str, include_cancelled: bool = False, limit: int = 20
         return [dict(row) for row in rows]
 
 
+def list_bookings_on_date(shop_id: str, booking_date: str) -> list[dict]:
+    """One shop's non-cancelled bookings on an ISO date, earliest first. Read only.
+
+    No LIMIT, so the caller can report the real count. user_id is not selected.
+    """
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT booking_time, customer_name, phone, service_name FROM bookings"
+            " WHERE shop_id = ? AND booking_date = ? AND status != 'cancelled'"
+            " ORDER BY booking_time, rowid",
+            (str(shop_id).lower(), str(booking_date)),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
 _MISSING = object()
 
 
