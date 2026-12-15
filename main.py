@@ -6,6 +6,7 @@ import os
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, Response
@@ -39,7 +40,10 @@ logger = logging.getLogger(__name__)
 MESSAGE_COALESCE_SEC = float(os.getenv("MESSAGE_COALESCE_SEC", "1.0"))
 RESYNC_INTERVAL_SEC = float(os.getenv("RESYNC_INTERVAL_SEC", "60"))
 PRUNE_INTERVAL_SEC = float(os.getenv("PRUNE_INTERVAL_SEC", "3600"))
+DAILY_SUMMARY_INTERVAL_SEC = float(os.getenv("DAILY_SUMMARY_INTERVAL_SEC", "60"))  # 0 = off
 
+# (shop_id, date) already logged as skipped, so the loop does not repeat it every minute
+_SUMMARY_MISSED_LOGGED: set[tuple[str, str]] = set()
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
 _USER_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
 _COALESCE_BUFFERS: dict[tuple[str, str], dict] = {}
@@ -122,6 +126,58 @@ async def _prune_loop() -> None:
             logger.error("periodic prune failed: %r", exc)
 
 
+def _summary_shop_ids() -> list[str]:
+    # discover_shop_ids leaves out the reserved prefixes, and "default" is a real shop
+    return sorted({prefix.lower() for prefix in discover_shop_ids()} | {"default"})
+
+
+async def _send_daily_summary(shop_id: str, now: datetime) -> None:
+    try:
+        config = get_shop_config(shop_id)
+    except HTTPException:
+        return
+    if not config.get("admin_ids"):
+        return
+    status, text, count = await asyncio.to_thread(admin_mode.take_daily_summary, shop_id, now)
+    if status == "missed":
+        key = (shop_id, now.date().isoformat())
+        if key not in _SUMMARY_MISSED_LOGGED:
+            _SUMMARY_MISSED_LOGGED.add(key)
+            logger.info("daily summary skipped shop=%s reason=window_passed", shop_id)
+        return
+    if status != "due":
+        return
+    sent = 0
+    async with AsyncApiClient(Configuration(access_token=config["line_token"])) as api_client:
+        api = AsyncMessagingApi(api_client)
+        for admin_id in config["admin_ids"]:
+            try:
+                await api.push_message(PushMessageRequest(to=admin_id, messages=[TextMessage(text=text)]))
+                sent += 1
+                PUSH_COUNTER[shop_id] = PUSH_COUNTER.get(shop_id, 0) + 1
+            except Exception as exc:
+                logger.error("daily summary failed shop=%s error=%s", shop_id, type(exc).__name__)
+    if sent:
+        logger.info("daily summary sent shop=%s admins=%d bookings=%d", shop_id, sent, count)
+
+
+async def _daily_summary_once(now: datetime) -> None:
+    for shop_id in _summary_shop_ids():
+        try:
+            await _send_daily_summary(shop_id, now)
+        except Exception as exc:
+            logger.error("daily summary failed shop=%s error=%s", shop_id, type(exc).__name__)
+
+
+async def _daily_summary_loop() -> None:
+    while True:
+        await asyncio.sleep(max(5.0, DAILY_SUMMARY_INTERVAL_SEC))
+        try:
+            await _daily_summary_once(datetime.now(ai_agent.THAI_TZ))
+        except Exception as exc:
+            logger.error("daily summary round failed: %s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await log_shops_on_startup()
@@ -129,6 +185,8 @@ async def lifespan(app: FastAPI):
         _MAINTENANCE_TASKS.append(asyncio.create_task(_resync_loop()))
     if PRUNE_INTERVAL_SEC > 0:
         _MAINTENANCE_TASKS.append(asyncio.create_task(_prune_loop()))
+    if DAILY_SUMMARY_INTERVAL_SEC > 0:
+        _MAINTENANCE_TASKS.append(asyncio.create_task(_daily_summary_loop()))
     try:
         yield
     finally:
