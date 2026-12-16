@@ -71,6 +71,8 @@ uvicorn main:app --reload --port 8000
 | `KNOWLEDGE_CACHE_TTL` | วินาทีที่จำข้อมูลชีตไว้ (Demo ใช้ `0` = ดึงใหม่ทุกข้อความ) |
 | `ADMIN_API_KEY` | ต้องตั้งก่อนใช้ endpoint `/admin/...` (ไม่ตั้ง = ปิด) |
 | `APPS_SCRIPT_SECRET` | รหัสลับที่ส่งให้ Apps Script ตรวจ (ต้องตรงกับฝั่งสคริปต์) |
+| `DEFAULT_DAILY_SUMMARY_TIME` | เวลาส่งสรุปคิววันนี้ให้แอดมิน `HH:MM` เวลาไทย (เช่น `08:00`) · ไม่ตั้งหรือผิดรูป = ปิด · ร้านอื่นใช้ `<PREFIX>_DAILY_SUMMARY_TIME` หรือค่ารวม `DAILY_SUMMARY_TIME` |
+| `DAILY_SUMMARY_INTERVAL_SEC` | ทุกกี่วินาทีที่ตรวจว่าถึงเวลาส่งสรุป (ค่าเริ่มต้น `60` · `0` = ปิด) |
 
 ค่า 7 ตัวที่ตั้งรายร้านได้: `PRICE_GUARD_MODE`, `MEDICAL_GUARD_MODE`, `BOOKING_CLAIM_GUARD_MODE`,
 `MEDICAL_GUARD_MESSAGE`, `KNOWLEDGE_CACHE_TTL`, `SHOP_CAPACITY`, `DEFAULT_SERVICE_MINUTES`
@@ -119,6 +121,12 @@ uvicorn main:app --reload --port 8000
 | `GET /admin/default/bookings.csv` | ดาวน์โหลดรายการคิว (ต้องส่ง header `X-Admin-Key`) |
 | `POST /admin/default/resync` | ส่งคิวที่ค้างไปชีตอีกครั้ง (ต้องส่ง header `X-Admin-Key`) |
 | `POST /admin/default/purge` | ลบข้อมูลลูกค้าของร้าน (ค่าเริ่มต้นแค่นับ · ดูหัวข้อถัดไป) |
+
+## โหมดร้านผ่านแชต (TASK_015)
+
+แอดมิน (อยู่ใน `<PREFIX>_ADMIN_IDS`) พิมพ์ `จัดการร้าน` ในแชตของ OA ร้านเพื่อดูคิว: ปุ่ม `📅 คิววันนี้` / `📅 คิวพรุ่งนี้`
+หรือพิมพ์เช่น `คิววันศุกร์`, `คิว 20 ธ.ค.` · ออกด้วยปุ่ม `🚪 ออกจากโหมดร้าน` หรือไม่ใช้งานเกิน 10 นาที
+ดูได้อย่างเดียว · อ่านจากฐานข้อมูลของบอท ไม่ใช่ชีต · แก้ prompt ตัวแปลงแล้วรัน `smoke_admin_intent.py` ด้วย key จริงก่อน merge
 
 ## ลบข้อมูลรายร้าน (TASK_014)
 
